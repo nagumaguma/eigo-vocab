@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="EIGO VOCAB" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>EIGO VOCAB - TOEIC基礎 単語ドリル</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brand-home" role="button" tabindex="0">
+        <span class="brand-mark">EV</span>
+        <div class="brand-text">
+          <span class="brand-title">EIGO VOCAB</span>
+          <span class="brand-sub">TOEIC 350+ 単語特訓</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="メインメニュー">
+        <button class="nav-tab is-active" data-view="study" type="button">学習</button>
+        <button class="nav-tab" data-view="list" type="button">単語一覧</button>
+        <button class="nav-tab" data-view="add" type="button">単語追加</button>
+        <button class="nav-tab" data-view="settings" type="button">設定</button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="goal-pill" id="topbar-goal" title="今日の学習語数 / 目標">
+          <span class="goal-label">今日</span>
+          <span class="goal-num tabular" id="topbar-today-count">0 / 50</span>
+        </div>
+        <button class="icon-btn" id="theme-toggle" type="button" title="ライト/ダーク切替" aria-label="テーマ切替">
+          <svg id="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="theme-icon-sun" class="is-hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- ==================== VIEW: STUDY ==================== -->
+    <section id="view-study" class="view is-active">
+      <!-- Study Home -->
+      <div id="study-home">
+        <div class="kpi-strip">
+          <div class="kpi-item">
+            <div class="kpi-label">今日の学習</div>
+            <div class="kpi-value tabular" id="kpi-today">0 <span class="kpi-unit">/ 50語</span></div>
+            <div class="mini-bar"><div class="mini-bar-fill" id="kpi-today-bar"></div></div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">復習待ち・苦手</div>
+            <div class="kpi-value tabular" id="kpi-due">0 <span class="kpi-unit">語</span></div>
+            <div class="kpi-sub" id="kpi-weak-sub">苦手 0語</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">定着・習得</div>
+            <div class="kpi-value tabular" id="kpi-mastered">0 <span class="kpi-unit">/ 550語</span></div>
+            <div class="mini-bar"><div class="mini-bar-fill is-success" id="kpi-mastered-bar"></div></div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">連続学習</div>
+            <div class="kpi-value tabular" id="kpi-streak">0 <span class="kpi-unit">日</span></div>
+            <div class="kpi-sub" id="kpi-best-streak">最長 0日</div>
+          </div>
+        </div>
+
+        <div class="setup-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">1. レベルを選ぶ</h2>
+              <span class="panel-hint">まずは Lv.1 から潰すのがおすすめ</span>
+            </div>
+            <div class="level-list" id="level-selector">
+              <button class="level-option is-selected" data-level="1" type="button">
+                <div class="level-row">
+                  <span class="level-name">Lv.1 超基礎（中学・土台）</span>
+                  <span class="level-stat tabular" id="stat-lv1">0 / 150</span>
+                </div>
+                <div class="level-desc">まず落とせない基本動詞・形容詞・名詞</div>
+                <div class="mini-bar"><div class="mini-bar-fill" id="bar-lv1"></div></div>
+              </button>
+              <button class="level-option" data-level="2" type="button">
+                <div class="level-row">
+                  <span class="level-name">Lv.2 TOEIC 450〜500</span>
+                  <span class="level-stat tabular" id="stat-lv2">0 / 150</span>
+                </div>
+                <div class="level-desc">会議・予定・連絡・移動など職場と日常の基本</div>
+                <div class="mini-bar"><div class="mini-bar-fill" id="bar-lv2"></div></div>
+              </button>
+              <button class="level-option" data-level="3" type="button">
+                <div class="level-row">
+                  <span class="level-name">Lv.3 TOEIC 500〜600</span>
+                  <span class="level-stat tabular" id="stat-lv3">0 / 150</span>
+                </div>
+                <div class="level-desc">契約・申請・採用・締切など頻出ビジネス語</div>
+                <div class="mini-bar"><div class="mini-bar-fill" id="bar-lv3"></div></div>
+              </button>
+              <button class="level-option" data-level="4" type="button">
+                <div class="level-row">
+                  <span class="level-name">イディオム（頻出熟語・定型表現）</span>
+                  <span class="level-stat tabular" id="stat-lv4">0 / 100</span>
+                </div>
+                <div class="level-desc">look forward to / in charge of / due to など鉄板100表現</div>
+                <div class="mini-bar"><div class="mini-bar-fill" id="bar-lv4"></div></div>
+              </button>
+              <div class="level-extra-row">
+                <button class="chip-btn" data-level="all" type="button" id="btn-lv-all">全レベル (550)</button>
+                <button class="chip-btn" data-level="custom" type="button" id="btn-lv-custom">My単語 (0)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">2. モードと出題数</h2>
+              <span class="panel-hint">キーボード 1-4 / Space / Enter / R 対応</span>
+            </div>
+            <div class="mode-grid" id="mode-selector">
+              <button class="mode-option is-selected" data-mode="cloze" type="button">
+                <span class="mode-title">例文穴埋め（標準）</span>
+                <span class="mode-desc">例文の空欄を3秒で即答。文脈記憶とTOEIC Part5を同時に鍛える。</span>
+              </button>
+              <button class="mode-option" data-mode="quiz" type="button">
+                <span class="mode-title">単語4択ドリル</span>
+                <span class="mode-desc">英単語を見て日本語訳を4択で即答。</span>
+              </button>
+              <button class="mode-option" data-mode="flashcard" type="button">
+                <span class="mode-title">フラッシュカード</span>
+                <span class="mode-desc">めくって「覚えた / まだ」を高速仕分け。</span>
+              </button>
+              <button class="mode-option" data-mode="listening" type="button">
+                <span class="mode-title">リスニング4択</span>
+                <span class="mode-desc">文字を隠して音声だけで意味を当てる。</span>
+              </button>
+              <button class="mode-option mode-option-wide" data-mode="weak" type="button">
+                <span class="mode-title">弱点・復習集中</span>
+                <span class="mode-desc">間違えた語・時間切れの語を例文穴埋め＋3秒制限で集中的に潰す。</span>
+              </button>
+            </div>
+
+            <div class="count-row">
+              <span class="count-label">制限時間（反射特訓）</span>
+              <div class="segmented" id="timer-selector">
+                <button class="seg-btn is-selected" data-timer="3" type="button">3秒</button>
+                <button class="seg-btn" data-timer="5" type="button">5秒</button>
+                <button class="seg-btn" data-timer="0" type="button">なし</button>
+              </div>
+            </div>
+
+            <div class="count-row">
+              <span class="count-label">1セットの出題数</span>
+              <div class="segmented" id="session-size-selector">
+                <button class="seg-btn" data-size="10" type="button">10語</button>
+                <button class="seg-btn is-selected" data-size="20" type="button">20語</button>
+                <button class="seg-btn" data-size="30" type="button">30語</button>
+                <button class="seg-btn" data-size="0" type="button">エンドレス</button>
+              </div>
+            </div>
+
+            <button class="primary-btn start-btn" id="start-session-btn" type="button">
+              学習をスタート
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Drill Session -->
+      <div id="study-session" class="is-hidden">
+        <div class="session-bar">
+          <button class="ghost-btn" id="exit-session-btn" type="button">終了</button>
+          <div class="session-progress-wrap">
+            <div class="session-meta">
+              <span id="session-mode-label">4択ドリル</span>
+              <span class="tabular" id="session-counter">1 / 20</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="session-progress-fill"></div>
+            </div>
+          </div>
+          <div class="session-streak tabular" id="session-streak-badge">連続 0</div>
+        </div>
+
+        <div class="drill-stage">
+          <div id="speed-timer-wrap" class="speed-timer-wrap is-hidden">
+            <div class="speed-timer-track">
+              <div id="speed-timer-bar" class="speed-timer-bar"></div>
+            </div>
+            <span id="speed-timer-label" class="speed-timer-label tabular">3.0s</span>
+          </div>
+
+          <div class="word-header">
+            <div class="word-badges">
+              <span class="badge" id="card-level-badge">Lv.1</span>
+              <span class="badge badge-pos" id="card-pos-badge">動</span>
+              <span class="badge badge-status" id="card-status-badge">未学習</span>
+            </div>
+            <button class="speak-btn" id="speak-word-btn" type="button" title="発音を聞く (R)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+              <span>発音 (R)</span>
+            </button>
+          </div>
+
+          <div class="word-prompt">
+            <h1 class="word-main" id="card-word">decide</h1>
+            <div class="word-phonetic" id="card-phonetic">/dɪˈsaɪd/</div>
+          </div>
+
+          <!-- 4-Choice Area -->
+          <div id="quiz-area" class="choices-grid"></div>
+
+          <!-- Flashcard Area -->
+          <div id="flashcard-area" class="flashcard-area is-hidden">
+            <button class="primary-btn reveal-btn" id="fc-reveal-btn" type="button">
+              意味を表示 (Space)
+            </button>
+            <div id="fc-answer-box" class="fc-answer-box is-hidden">
+              <div class="fc-meaning" id="fc-meaning"></div>
+              <div class="fc-sub" id="fc-sub"></div>
+              <div class="fc-actions">
+                <button class="judge-btn is-wrong" id="fc-still-btn" type="button">まだ (1 / ←)</button>
+                <button class="judge-btn is-correct" id="fc-known-btn" type="button">覚えた (2 / →)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Answer Feedback (Example + Hint) -->
+          <div id="feedback-box" class="feedback-box is-hidden">
+            <div class="feedback-top">
+              <div class="feedback-result" id="feedback-result-text">正解</div>
+              <div class="feedback-sub" id="feedback-sub-meaning"></div>
+            </div>
+            <div class="feedback-example" id="feedback-example-wrap">
+              <div class="example-en-row">
+                <span class="example-en" id="feedback-example-en"></span>
+                <button class="mini-speak-btn" id="speak-example-btn" type="button" title="例文を読み上げる">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  </svg>
+                  <span>例文</span>
+                </button>
+              </div>
+              <div class="example-ja" id="feedback-example-ja"></div>
+            </div>
+            <div class="feedback-hint" id="feedback-hint"></div>
+            <div class="feedback-footer">
+              <button class="primary-btn next-btn" id="next-question-btn" type="button">
+                次の問題へ (Enter / Space)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Session Summary -->
+      <div id="study-summary" class="is-hidden">
+        <div class="summary-panel">
+          <div class="summary-head">
+            <h2>セット完了</h2>
+            <p class="summary-sub" id="summary-subtitle">お疲れさまでした。</p>
+          </div>
+
+          <div class="summary-stats">
+            <div class="summary-stat">
+              <span class="summary-stat-label">正答率</span>
+              <span class="summary-stat-value tabular" id="summary-accuracy">0%</span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-stat-label">正解 / 出題</span>
+              <span class="summary-stat-value tabular" id="summary-score">0 / 0</span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-stat-label">今日の合計</span>
+              <span class="summary-stat-value tabular" id="summary-today-total">0語</span>
+            </div>
+          </div>
+
+          <div id="summary-missed-wrap" class="summary-missed is-hidden">
+            <h3>間違えた単語（ここを優先的に復習）</h3>
+            <ul class="missed-list" id="summary-missed-list"></ul>
+          </div>
+
+          <div class="summary-actions">
+            <button class="primary-btn is-hidden" id="retry-missed-btn" type="button">間違えた単語だけやり直す</button>
+            <button class="primary-btn" id="another-set-btn" type="button">もう1セット回す</button>
+            <button class="secondary-btn" id="back-home-btn" type="button">ホームに戻る</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: WORD LIST ==================== -->
+    <section id="view-list" class="view">
+      <div class="toolbar">
+        <input type="search" id="list-search" class="input-field search-input" placeholder="英単語または日本語訳で検索..." />
+        <select id="list-level-filter" class="select-field" aria-label="レベル絞り込み">
+          <option value="all">全レベル</option>
+          <option value="1">Lv.1 超基礎</option>
+          <option value="2">Lv.2 TOEIC 450</option>
+          <option value="3">Lv.3 TOEIC 600</option>
+          <option value="4">イディオム</option>
+          <option value="custom">My単語</option>
+        </select>
+        <select id="list-status-filter" class="select-field" aria-label="状態絞り込み">
+          <option value="all">全ステータス</option>
+          <option value="weak">苦手</option>
+          <option value="new">未学習</option>
+          <option value="learning">学習中</option>
+          <option value="mastered">定着・習得</option>
+        </select>
+        <span class="toolbar-count tabular" id="list-count">550語</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="word-table">
+          <thead>
+            <tr>
+              <th>単語</th>
+              <th>品詞</th>
+              <th>意味</th>
+              <th>レベル</th>
+              <th>状態</th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody id="word-table-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: ADD WORDS ==================== -->
+    <section id="view-add" class="view">
+      <div class="add-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">My単語を1語ずつ追加</h2>
+            <span class="panel-hint">ローカルファイルに保存されます</span>
+          </div>
+          <form id="add-word-form" class="form-stack">
+            <div class="form-row-2">
+              <label class="field-label">
+                <span>英単語 *</span>
+                <input type="text" id="input-word" class="input-field" required placeholder="例: negotiate" />
+              </label>
+              <label class="field-label">
+                <span>日本語訳 *</span>
+                <input type="text" id="input-meaning" class="input-field" required placeholder="例: 交渉する" />
+              </label>
+            </div>
+            <div class="form-row-2">
+              <label class="field-label">
+                <span>品詞</span>
+                <select id="input-pos" class="select-field">
+                  <option value="動">動詞 (動)</option>
+                  <option value="名">名詞 (名)</option>
+                  <option value="形">形容詞 (形)</option>
+                  <option value="副">副詞 (副)</option>
+                  <option value="前">前置詞 (前)</option>
+                  <option value="熟">イディオム・熟語 (熟)</option>
+                </select>
+              </label>
+              <label class="field-label">
+                <span>レベル</span>
+                <select id="input-level" class="select-field">
+                  <option value="1">Lv.1 超基礎</option>
+                  <option value="2">Lv.2 TOEIC 450</option>
+                  <option value="3">Lv.3 TOEIC 600</option>
+                  <option value="4">イディオム</option>
+                </select>
+              </label>
+            </div>
+            <label class="field-label">
+              <span>例文（任意）</span>
+              <input type="text" id="input-example" class="input-field" placeholder="例: We negotiated a better price." />
+            </label>
+            <label class="field-label">
+              <span>例文の和訳（任意）</span>
+              <input type="text" id="input-example-ja" class="input-field" placeholder="例: より良い価格を交渉した。" />
+            </label>
+            <label class="field-label">
+              <span>覚え方・メモ（任意）</span>
+              <input type="text" id="input-hint" class="input-field" placeholder="例: negotiation(交渉)の動詞形。" />
+            </label>
+            <button type="submit" class="primary-btn">単語を追加</button>
+            <div id="add-single-status" class="form-status" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">テキストでまとめて追加</h2>
+            <span class="panel-hint">1行1語: 英語, 意味（カンマまたはタブ区切り）</span>
+          </div>
+          <form id="bulk-import-form" class="form-stack">
+            <textarea id="bulk-textarea" class="textarea-field" rows="10" placeholder="achieve, 達成する&#10;budget, 予算&#10;confirm, 確認する"></textarea>
+            <button type="submit" class="secondary-btn">まとめて登録する</button>
+            <div id="add-bulk-status" class="form-status" aria-live="polite"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: SETTINGS ==================== -->
+    <section id="view-settings" class="view">
+      <div class="panel settings-panel">
+        <div class="panel-head">
+          <h2 class="panel-title">学習設定</h2>
+          <span class="panel-hint">変更は自動保存されます</span>
+        </div>
+
+        <div class="settings-list">
+          <div class="setting-row setting-row-block">
+            <div>
+              <div class="setting-name">スマホからアクセスする</div>
+              <div class="setting-desc">自宅Wi-Fi内のスマホで下のURLを一度開き「ホーム画面に追加」すると、外出先やオフラインでもスマホ単体でそのまま使えます</div>
+            </div>
+            <div id="mobile-url-list" class="mobile-url-list">読み込み中...</div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">1日の目標語数</div>
+              <div class="setting-desc">まずは毎日 30〜50語 を回すのがおすすめ</div>
+            </div>
+            <select id="setting-daily-goal" class="select-field">
+              <option value="20">20語 / 日</option>
+              <option value="30">30語 / 日</option>
+              <option value="50">50語 / 日</option>
+              <option value="100">100語 / 日</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">出題時に自動で発音を再生</div>
+              <div class="setting-desc">音と意味をセットで覚えるためON推奨</div>
+            </div>
+            <input type="checkbox" id="setting-auto-speak" class="toggle-check" />
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">発音の読み上げ速度</div>
+              <div class="setting-desc">聞き取りにくい場合は 0.8x にしてください</div>
+            </div>
+            <select id="setting-speech-rate" class="select-field">
+              <option value="0.8">0.8x（ゆっくり）</option>
+              <option value="0.95">0.95x（標準）</option>
+              <option value="1.1">1.1x（やや速い）</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">1問の制限時間（スピード特訓）</div>
+              <div class="setting-desc">反射的に意味を出す練習。時間切れは復習対象になります</div>
+            </div>
+            <select id="setting-speed-timer" class="select-field">
+              <option value="3">3秒（おすすめ）</option>
+              <option value="5">5秒</option>
+              <option value="0">制限なし</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">正解時に自動で次の問題へ進む</div>
+              <div class="setting-desc">正解の0.8秒後に次へ進みます（不正解時は解説のため停止）</div>
+            </div>
+            <input type="checkbox" id="setting-auto-advance" class="toggle-check" />
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">学習データのバックアップ・初期化</div>
+              <div class="setting-desc">学習記録はこの端末に自動保存されます（PCとスマホ間の移行はJSON書き出し/読み込みを使用）</div>
+            </div>
+            <div class="setting-actions">
+              <button type="button" class="secondary-btn" id="export-progress-btn">JSON書き出し</button>
+              <button type="button" class="secondary-btn" id="import-progress-btn">JSON読み込み</button>
+              <input type="file" id="import-progress-file" accept="application/json" class="is-hidden" />
+              <button type="button" class="danger-btn" id="reset-progress-btn">進捗をリセット</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#18181b"/>
+  <rect x="44" y="44" width="424" height="424" rx="80" fill="none" stroke="#3b82f6" stroke-width="16"/>
+  <text x="256" y="292" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="196" font-weight="800" fill="#ffffff" letter-spacing="6">EV</text>
+  <text x="256" y="388" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="52" font-weight="700" fill="#93c5fd" letter-spacing="8">VOCAB</text>
+</svg>

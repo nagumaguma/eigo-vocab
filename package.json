@@ -1,0 +1,11 @@
+{
+  "name": "eigo-vocab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TOEIC 350+ personal English vocabulary drill app",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  }
+}

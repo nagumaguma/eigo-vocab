@@ -1,0 +1,4 @@
+data/progress.json
+data/custom_words.json
+dist/
+node_modules/
