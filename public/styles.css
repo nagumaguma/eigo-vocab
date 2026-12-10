@@ -1429,3 +1429,9 @@ button {
   border-bottom-color: var(--success);
   color: var(--success);
 }
+
+@media (max-width: 640px), (pointer: coarse) {
+  .kbd-hint {
+    display: none;
+  }
+}

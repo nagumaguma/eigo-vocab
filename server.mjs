@@ -59,7 +59,7 @@ function defaultProgress() {
       autoAdvance: false,
       theme: 'light',
       speechRate: 0.95,
-      speedTimerSeconds: 3,
+      speedTimerSeconds: 'auto',
     },
     cards: {},
     dailyLogs: {},

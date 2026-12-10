@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eigo-vocab-v3';
+const CACHE_NAME = 'eigo-vocab-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,8 @@ const ASSETS = [
   './app.js',
   './words.json',
   './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
   './icon.svg',
 ];
 

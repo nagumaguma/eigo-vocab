@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="EIGO VOCAB" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <title>EIGO VOCAB - TOEIC基礎 単語ドリル</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -133,12 +133,12 @@
           <div class="panel">
             <div class="panel-head">
               <h2 class="panel-title">2. モードと出題数</h2>
-              <span class="panel-hint">キーボード 1-4 / Space / Enter / R 対応</span>
+              <span class="panel-hint kbd-hint">キーボード 1-4 / Space / Enter / R 対応</span>
             </div>
             <div class="mode-grid" id="mode-selector">
               <button class="mode-option is-selected" data-mode="cloze" type="button">
                 <span class="mode-title">例文穴埋め（標準）</span>
-                <span class="mode-desc">例文の空欄を3秒で即答。文脈記憶とTOEIC Part5を同時に鍛える。</span>
+                <span class="mode-desc">例文の空欄をテンポよく即答。文脈記憶とTOEIC Part5を同時に鍛える。</span>
               </button>
               <button class="mode-option" data-mode="quiz" type="button">
                 <span class="mode-title">単語4択ドリル</span>
@@ -161,7 +161,8 @@
             <div class="count-row">
               <span class="count-label">制限時間（反射特訓）</span>
               <div class="segmented" id="timer-selector">
-                <button class="seg-btn is-selected" data-timer="3" type="button">3秒</button>
+                <button class="seg-btn is-selected" data-timer="auto" type="button">自動(3/5秒)</button>
+                <button class="seg-btn" data-timer="3" type="button">3秒</button>
                 <button class="seg-btn" data-timer="5" type="button">5秒</button>
                 <button class="seg-btn" data-timer="0" type="button">なし</button>
               </div>
@@ -220,7 +221,7 @@
                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
               </svg>
-              <span>発音 (R)</span>
+              <span>発音 <span class="kbd-hint">(R)</span></span>
             </button>
           </div>
 
@@ -235,14 +236,14 @@
           <!-- Flashcard Area -->
           <div id="flashcard-area" class="flashcard-area is-hidden">
             <button class="primary-btn reveal-btn" id="fc-reveal-btn" type="button">
-              意味を表示 (Space)
+              意味を表示 <span class="kbd-hint">(Space)</span>
             </button>
             <div id="fc-answer-box" class="fc-answer-box is-hidden">
               <div class="fc-meaning" id="fc-meaning"></div>
               <div class="fc-sub" id="fc-sub"></div>
               <div class="fc-actions">
-                <button class="judge-btn is-wrong" id="fc-still-btn" type="button">まだ (1 / ←)</button>
-                <button class="judge-btn is-correct" id="fc-known-btn" type="button">覚えた (2 / →)</button>
+                <button class="judge-btn is-wrong" id="fc-still-btn" type="button">まだ <span class="kbd-hint">(1 / ←)</span></button>
+                <button class="judge-btn is-correct" id="fc-known-btn" type="button">覚えた <span class="kbd-hint">(2 / →)</span></button>
               </div>
             </div>
           </div>
@@ -269,7 +270,7 @@
             <div class="feedback-hint" id="feedback-hint"></div>
             <div class="feedback-footer">
               <button class="primary-btn next-btn" id="next-question-btn" type="button">
-                次の問題へ (Enter / Space)
+                次の問題へ <span class="kbd-hint">(Enter / Space)</span>
               </button>
             </div>
           </div>
@@ -480,7 +481,8 @@
               <div class="setting-desc">反射的に意味を出す練習。時間切れは復習対象になります</div>
             </div>
             <select id="setting-speed-timer" class="select-field">
-              <option value="3">3秒（おすすめ）</option>
+              <option value="auto">自動（単語3秒 / 穴埋め5秒）</option>
+              <option value="3">3秒</option>
               <option value="5">5秒</option>
               <option value="0">制限なし</option>
             </select>

@@ -90,7 +90,7 @@
         autoAdvance: false,
         theme: 'light',
         speechRate: 0.95,
-        speedTimerSeconds: 3,
+        speedTimerSeconds: 'auto',
       },
       cards: {},
       dailyLogs: {},
@@ -190,15 +190,15 @@
       if (first.endsWith('e')) {
         firstVariants.add(escapeRegex(first.slice(0, -1)) + '(?:e|ed|es|ing|d|s)');
       } else if (first.endsWith('y')) {
-        firstVariants.add(escapeRegex(first.slice(0, -1)) + '(?:y|ies|ied|ying)');
+        firstVariants.add(escapeRegex(first.slice(0, -1)) + '(?:y|ies|ied|ying|yed|ys)');
       } else {
         firstVariants.add(escapeRegex(first) + '(?:s|es|ed|ing|' + escapeRegex(first.slice(-1)) + '(?:ed|ing))?');
       }
     }
     const firstRegex = `(?:${Array.from(firstVariants).join('|')})`;
     if (tokens.length === 1) return new RegExp(`\\b${firstRegex}\\b`, 'i');
-    const rest = tokens.slice(1).map((t) => escapeRegex(t)).join('\\s+');
-    return new RegExp(`\\b${firstRegex}\\s+${rest}\\b`, 'i');
+    const rest = tokens.slice(1).map((t) => escapeRegex(t)).join('(?:\\s+[a-z\']+){0,2}\\s+');
+    return new RegExp(`\\b${firstRegex}(?:\\s+[a-z\']+){0,2}\\s+${rest}\\b`, 'i');
   }
 
   function makeClozeHtml(wordObj, revealed) {
@@ -255,6 +255,15 @@
       state.speedTimerRaf = requestAnimationFrame(tick);
     };
     state.speedTimerRaf = requestAnimationFrame(tick);
+  }
+
+  function warmUpSpeech() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      const u = new SpeechSynthesisUtterance('');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    } catch (_) {}
   }
 
   function speakText(text) {
@@ -418,6 +427,7 @@
 
   function startSession(customSubset = null) {
     clearTimeout(state.autoAdvanceTimer);
+    warmUpSpeech();
     const mode = state.selectedMode;
     const size = customSubset ? customSubset.length : state.selectedSize;
     const queue = buildQueue(state.selectedLevel, mode, size, customSubset);
@@ -450,21 +460,30 @@
     renderCurrentQuestion();
   }
 
+  function extractMeaningTokens(w) {
+    const raw = `${w.meaning || ''} ${w.subMeanings || ''}`;
+    return raw.split(/[・、,/（）()\s]+/).map((s) => s.trim()).filter((s) => s.length >= 2);
+  }
+
+  function hasMeaningOverlap(setA, wordObj) {
+    if (setA.has(wordObj.meaning)) return true;
+    for (const tok of extractMeaningTokens(wordObj)) {
+      if (setA.has(tok)) return true;
+    }
+    return false;
+  }
+
   function generateChoices(targetWord) {
-    const samePos = state.words.filter(
-      (w) => w.id !== targetWord.id && w.pos === targetWord.pos && w.meaning !== targetWord.meaning
-    );
-    const others = state.words.filter(
-      (w) => w.id !== targetWord.id && w.pos !== targetWord.pos && w.meaning !== targetWord.meaning
-    );
+    const usedTokens = new Set([targetWord.meaning, ...extractMeaningTokens(targetWord)]);
+    const samePos = state.words.filter((w) => w.id !== targetWord.id && w.pos === targetWord.pos);
+    const others = state.words.filter((w) => w.id !== targetWord.id && w.pos !== targetWord.pos);
 
     const distractors = [];
-    const usedMeanings = new Set([targetWord.meaning]);
-
     for (const candidate of [...shuffle(samePos), ...shuffle(others)]) {
       if (distractors.length >= 3) break;
-      if (!usedMeanings.has(candidate.meaning)) {
-        usedMeanings.add(candidate.meaning);
+      if (!hasMeaningOverlap(usedTokens, candidate)) {
+        usedTokens.add(candidate.meaning);
+        extractMeaningTokens(candidate).forEach((t) => usedTokens.add(t));
         distractors.push(candidate);
       }
     }
@@ -560,7 +579,8 @@
         quizArea.appendChild(btn);
       });
 
-      const timerSec = state.progress.settings.speedTimerSeconds ?? 3;
+      const rawTimer = state.progress.settings.speedTimerSeconds ?? 'auto';
+      const timerSec = rawTimer === 'auto' ? (useCloze ? 5 : 3) : Number(rawTimer);
       if (timerSec > 0) {
         startSpeedTimer(timerSec);
       }
@@ -1001,9 +1021,10 @@
     $('timer-selector').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-timer]');
       if (!btn) return;
-      const sec = Number(btn.dataset.timer);
-      state.progress.settings.speedTimerSeconds = sec;
-      syncSpeedTimerUI(sec);
+      const raw = btn.dataset.timer;
+      const val = raw === 'auto' ? 'auto' : Number(raw);
+      state.progress.settings.speedTimerSeconds = val;
+      syncSpeedTimerUI(val);
       scheduleSaveProgress();
     });
 
@@ -1145,9 +1166,10 @@
       scheduleSaveProgress();
     });
     $('setting-speed-timer').addEventListener('change', (e) => {
-      const sec = Number(e.target.value);
-      state.progress.settings.speedTimerSeconds = sec;
-      syncSpeedTimerUI(sec);
+      const raw = e.target.value;
+      const val = raw === 'auto' ? 'auto' : Number(raw);
+      state.progress.settings.speedTimerSeconds = val;
+      syncSpeedTimerUI(val);
       scheduleSaveProgress();
     });
     $('setting-auto-advance').addEventListener('change', (e) => {
@@ -1258,13 +1280,13 @@
   }
 
   function syncSpeedTimerUI(sec) {
-    const val = Number(sec ?? 3);
+    const val = sec === 'auto' || sec === undefined || sec === null ? 'auto' : String(sec);
     const sel = $('setting-speed-timer');
-    if (sel) sel.value = String(val);
+    if (sel) sel.value = val;
     const group = $('timer-selector');
     if (group) {
       group.querySelectorAll('[data-timer]').forEach((el) => {
-        el.classList.toggle('is-selected', Number(el.dataset.timer) === val);
+        el.classList.toggle('is-selected', el.dataset.timer === val);
       });
     }
   }
@@ -1276,9 +1298,9 @@
     $('setting-auto-speak').checked = cfg.autoSpeak !== false;
     $('setting-speech-rate').value = String(cfg.speechRate || 0.95);
     $('setting-auto-advance').checked = Boolean(cfg.autoAdvance);
-    const timerSec = typeof cfg.speedTimerSeconds === 'number' ? cfg.speedTimerSeconds : 3;
-    cfg.speedTimerSeconds = timerSec;
-    syncSpeedTimerUI(timerSec);
+    const timerVal = cfg.speedTimerSeconds === 'auto' || typeof cfg.speedTimerSeconds === 'number' ? cfg.speedTimerSeconds : 'auto';
+    cfg.speedTimerSeconds = timerVal;
+    syncSpeedTimerUI(timerVal);
 
     state.selectedSize = typeof cfg.sessionSize === 'number' ? cfg.sessionSize : 20;
     $('session-size-selector').querySelectorAll('[data-size]').forEach((el) => {
@@ -1371,17 +1393,36 @@
     state.words = [...baseWords, ...mergedCustom];
 
     const baseDef = defaultProgressData();
-    let chosen = localProgress || apiProgress || baseDef;
     if (localProgress && apiProgress) {
+      const mergedCards = { ...(apiProgress.cards || {}) };
+      for (const [id, lc] of Object.entries(localProgress.cards || {})) {
+        const ac = mergedCards[id];
+        if (!ac || (lc.lastReviewedAt || 0) >= (ac.lastReviewedAt || 0)) {
+          mergedCards[id] = lc;
+        }
+      }
+      const mergedLogs = { ...(apiProgress.dailyLogs || {}) };
+      for (const [day, cnt] of Object.entries(localProgress.dailyLogs || {})) {
+        mergedLogs[day] = Math.max(mergedLogs[day] || 0, cnt || 0);
+      }
       const localTs = Date.parse(localProgress.updatedAt || 0) || 0;
       const apiTs = Date.parse(apiProgress.updatedAt || 0) || 0;
-      chosen = apiTs > localTs ? apiProgress : localProgress;
+      const newer = localTs >= apiTs ? localProgress : apiProgress;
+      state.progress = {
+        ...baseDef,
+        ...newer,
+        cards: mergedCards,
+        dailyLogs: mergedLogs,
+        settings: { ...baseDef.settings, ...(newer.settings || {}) },
+      };
+    } else {
+      const chosen = localProgress || apiProgress || baseDef;
+      state.progress = {
+        ...baseDef,
+        ...chosen,
+        settings: { ...baseDef.settings, ...(chosen.settings || {}) },
+      };
     }
-    state.progress = {
-      ...baseDef,
-      ...chosen,
-      settings: { ...baseDef.settings, ...(chosen.settings || {}) },
-    };
     saveLocalJson(STORAGE_PROGRESS_KEY, state.progress);
 
     syncSettingsUI();
