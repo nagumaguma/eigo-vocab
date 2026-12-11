@@ -2,3 +2,6 @@ data/progress.json
 data/custom_words.json
 dist/
 node_modules/
+
+# 個人用の画像など、公開しないファイル
+public/local/

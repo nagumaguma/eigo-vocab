@@ -77,6 +77,8 @@
   const STORAGE_DELETED_KEY = 'eigo_vocab_custom_deleted_v1';
   const STORAGE_SYNC_KEY = 'eigo_vocab_sync_v1';
   const STORAGE_AVATAR_KEY = 'eigo_vocab_maid_avatar_v1';
+  const LOCAL_AVATAR_URL = './local/maid.jpg';
+  const AVATAR_ASPECT = 3 / 4;
   const SYNC_FILE = 'eigo-vocab-sync.json';
   const GITHUB_API = 'https://api.github.com';
 
@@ -851,19 +853,31 @@
     try {
       data = localStorage.getItem(STORAGE_AVATAR_KEY);
     } catch (_) {}
+    // 端末で選んだ画像が最優先。無ければPC版だけ、公開しないフォルダの画像を探す
+    const src = data || (state.hasApi ? LOCAL_AVATAR_URL : null);
     document.querySelectorAll('.maid-avatar').forEach((el) => {
-      el.querySelector('svg').classList.toggle('is-hidden', Boolean(data));
-      let img = el.querySelector('img');
-      if (data) {
-        if (!img) {
-          img = document.createElement('img');
-          img.alt = '';
-          el.appendChild(img);
-        }
-        img.src = data;
-      } else if (img) {
-        img.remove();
+      const showFallback = () => {
+        el.classList.remove('has-image');
+        el.querySelector('svg').classList.remove('is-hidden');
+        const old = el.querySelector('img');
+        if (old) old.remove();
+      };
+      if (!src) {
+        showFallback();
+        return;
       }
+      let img = el.querySelector('img');
+      if (!img) {
+        img = document.createElement('img');
+        img.alt = '';
+        el.appendChild(img);
+      }
+      img.onload = () => {
+        el.classList.add('has-image');
+        el.querySelector('svg').classList.add('is-hidden');
+      };
+      img.onerror = showFallback;
+      img.src = src;
     });
     document.querySelectorAll('.maid-name').forEach((el) => {
       el.textContent = MAID ? MAID.name : '';
@@ -875,11 +889,13 @@
     if (!img) return;
     const canvas = $('avatar-canvas');
     const ctx = canvas.getContext('2d');
-    const side = Math.min(img.width, img.height) / Number($('avatar-zoom').value);
-    const sx = (img.width - side) * Number($('avatar-x').value);
-    const sy = (img.height - side) * Number($('avatar-y').value);
+    // 縦長(3:4)のバストアップで切り抜く
+    const w = Math.min(img.width, img.height * AVATAR_ASPECT) / Number($('avatar-zoom').value);
+    const h = w / AVATAR_ASPECT;
+    const sx = (img.width - w) * Number($('avatar-x').value);
+    const sy = (img.height - h) * Number($('avatar-y').value);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, sx, sy, side, side, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, sx, sy, w, h, 0, 0, canvas.width, canvas.height);
   }
 
   function bindAvatarEvents() {

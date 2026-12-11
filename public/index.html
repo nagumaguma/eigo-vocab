@@ -568,7 +568,7 @@
           <div class="setting-row setting-row-block">
             <div>
               <div class="setting-name">メイドの画像</div>
-              <div class="setting-desc">好きな画像を切り抜いてアイコンにできます。画像はこの端末の中だけに保存され、公開ページや同期先には送られません</div>
+              <div class="setting-desc">好きな画像をバストアップで切り抜いて表示できます。画像はこの端末の中だけに保存され、公開ページや同期先には送られません</div>
             </div>
             <div class="sync-row">
               <button type="button" class="secondary-btn" id="avatar-pick-btn">画像を選ぶ</button>
@@ -576,11 +576,11 @@
               <input type="file" id="avatar-file" accept="image/*" class="is-hidden" />
             </div>
             <div id="avatar-editor" class="avatar-editor is-hidden">
-              <canvas id="avatar-canvas" class="avatar-canvas" width="192" height="192"></canvas>
+              <canvas id="avatar-canvas" class="avatar-canvas" width="360" height="480"></canvas>
               <div class="avatar-sliders">
-                <label class="avatar-slider"><span>拡大</span><input type="range" id="avatar-zoom" min="1" max="8" step="0.05" value="4" /></label>
+                <label class="avatar-slider"><span>拡大</span><input type="range" id="avatar-zoom" min="1" max="8" step="0.05" value="2.75" /></label>
                 <label class="avatar-slider"><span>左右</span><input type="range" id="avatar-x" min="0" max="1" step="0.005" value="0.5" /></label>
-                <label class="avatar-slider"><span>上下</span><input type="range" id="avatar-y" min="0" max="1" step="0.005" value="0.12" /></label>
+                <label class="avatar-slider"><span>上下</span><input type="range" id="avatar-y" min="0" max="1" step="0.005" value="0.035" /></label>
                 <button type="button" class="primary-btn" id="avatar-save-btn">この範囲で保存</button>
               </div>
             </div>

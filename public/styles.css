@@ -1752,9 +1752,9 @@ button {
 }
 
 .avatar-canvas {
-  width: 128px;
-  height: 128px;
-  border-radius: 50%;
+  width: 120px;
+  height: 160px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: var(--surface-subtle);
 }
@@ -1777,4 +1777,26 @@ button {
 
 .avatar-slider input {
   flex: 1;
+}
+
+.maid-avatar.has-image {
+  width: 108px;
+  height: 144px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.maid-row:has(.maid-avatar.has-image) {
+  align-items: center;
+}
+
+.maid-row:has(.maid-avatar.has-image) .maid-line {
+  font-size: 15px;
+}
+
+@media (max-width: 560px) {
+  .maid-avatar.has-image {
+    width: 84px;
+    height: 112px;
+  }
 }
