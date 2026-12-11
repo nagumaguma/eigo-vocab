@@ -1583,8 +1583,8 @@ button {
 
 .maid-avatar {
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   overflow: hidden;
   border: 1px solid var(--primary-border);
@@ -1735,4 +1735,46 @@ button {
   0% { transform: scale(1); }
   45% { transform: scale(1.07); }
   100% { transform: scale(1); }
+}
+
+.maid-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.avatar-canvas {
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+}
+
+.avatar-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.avatar-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.avatar-slider input {
+  flex: 1;
 }

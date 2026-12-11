@@ -76,6 +76,7 @@
   const STORAGE_CUSTOM_KEY = 'eigo_vocab_custom_words_v1';
   const STORAGE_DELETED_KEY = 'eigo_vocab_custom_deleted_v1';
   const STORAGE_SYNC_KEY = 'eigo_vocab_sync_v1';
+  const STORAGE_AVATAR_KEY = 'eigo_vocab_maid_avatar_v1';
   const SYNC_FILE = 'eigo-vocab-sync.json';
   const GITHUB_API = 'https://api.github.com';
 
@@ -840,6 +841,86 @@
       fx.confettiRaf = requestAnimationFrame(frame);
     };
     fx.confettiRaf = requestAnimationFrame(frame);
+  }
+
+  // メイドの画像は端末内だけに置く。学習データにも同期先にも入れない
+  const avatarEdit = { img: null };
+
+  function applyMaidAvatar() {
+    let data = null;
+    try {
+      data = localStorage.getItem(STORAGE_AVATAR_KEY);
+    } catch (_) {}
+    document.querySelectorAll('.maid-avatar').forEach((el) => {
+      el.querySelector('svg').classList.toggle('is-hidden', Boolean(data));
+      let img = el.querySelector('img');
+      if (data) {
+        if (!img) {
+          img = document.createElement('img');
+          img.alt = '';
+          el.appendChild(img);
+        }
+        img.src = data;
+      } else if (img) {
+        img.remove();
+      }
+    });
+    document.querySelectorAll('.maid-name').forEach((el) => {
+      el.textContent = MAID ? MAID.name : '';
+    });
+  }
+
+  function drawAvatarPreview() {
+    const img = avatarEdit.img;
+    if (!img) return;
+    const canvas = $('avatar-canvas');
+    const ctx = canvas.getContext('2d');
+    const side = Math.min(img.width, img.height) / Number($('avatar-zoom').value);
+    const sx = (img.width - side) * Number($('avatar-x').value);
+    const sy = (img.height - side) * Number($('avatar-y').value);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, canvas.width, canvas.height);
+  }
+
+  function bindAvatarEvents() {
+    $('avatar-pick-btn').addEventListener('click', () => $('avatar-file').click());
+    $('avatar-file').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          avatarEdit.img = img;
+          $('avatar-editor').classList.remove('is-hidden');
+          drawAvatarPreview();
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+    ['avatar-zoom', 'avatar-x', 'avatar-y'].forEach((id) => $(id).addEventListener('input', drawAvatarPreview));
+    $('avatar-save-btn').addEventListener('click', () => {
+      if (!avatarEdit.img) return;
+      try {
+        localStorage.setItem(STORAGE_AVATAR_KEY, $('avatar-canvas').toDataURL('image/jpeg', 0.88));
+      } catch (_) {
+        alert('画像を保存できませんでした。');
+        return;
+      }
+      avatarEdit.img = null;
+      $('avatar-editor').classList.add('is-hidden');
+      applyMaidAvatar();
+    });
+    $('avatar-clear-btn').addEventListener('click', () => {
+      try {
+        localStorage.removeItem(STORAGE_AVATAR_KEY);
+      } catch (_) {}
+      avatarEdit.img = null;
+      $('avatar-editor').classList.add('is-hidden');
+      applyMaidAvatar();
+    });
   }
 
   function celebrateAnswer(word, isCorrect, info) {
@@ -2350,6 +2431,8 @@
 
     syncSettingsUI();
     bindEvents();
+    bindAvatarEvents();
+    applyMaidAvatar();
     renderHomeStats();
     loadNetworkUrls();
     renderSyncStatus();
