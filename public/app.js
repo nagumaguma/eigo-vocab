@@ -541,6 +541,10 @@
     const connected = Boolean(sync.config && sync.config.token && sync.config.gistId);
     $('sync-connect').classList.toggle('is-hidden', connected);
     $('sync-connected').classList.toggle('is-hidden', !connected);
+    // 設定画面を開かなくても気づけるよう、失敗はホームにも出す
+    const homeEl = $('today-sync-error');
+    homeEl.textContent = sync.error ? `同期できていません: ${sync.error}` : '';
+    homeEl.classList.toggle('is-hidden', !sync.error);
     const el = $('sync-status');
     el.classList.toggle('is-error', Boolean(sync.error) && !message);
     if (message) {

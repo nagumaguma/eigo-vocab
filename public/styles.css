@@ -1565,3 +1565,10 @@ button {
   flex: 1;
   min-width: 200px;
 }
+
+.today-sync-error {
+  margin: -6px 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+}
