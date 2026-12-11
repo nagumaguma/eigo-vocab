@@ -106,6 +106,9 @@
         speedTimerSeconds: 'auto',
         answerStyle: 'auto',
         speakExample: true,
+        showMaid: true,
+        sfx: true,
+        effects: true,
       },
       cards: {},
       dailyLogs: {},
@@ -638,6 +641,264 @@
     saveLocalJson(STORAGE_DELETED_KEY, Array.from(deleted));
   }
 
+  // ---------- メイドのコメント・演出・効果音 ----------
+  const MAID = window.EIGO_MAID || null;
+  const COMBO_MILESTONES = [5, 10, 20, 30, 50, 100];
+  const HEAT_WEEKS = 15;
+  const fx = { audio: null, toastTimer: null, lastLine: {}, homeKey: '', homeDirty: true, confettiRaf: null };
+
+  function maidOn() {
+    return Boolean(MAID) && state.progress.settings.showMaid !== false;
+  }
+
+  function effectsOn() {
+    return (
+      state.progress.settings.effects !== false &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  function pickLine(key, vars = {}) {
+    if (!maidOn()) return '';
+    const list = MAID.lines[key] || [];
+    if (list.length === 0) return '';
+    let i = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && i === fx.lastLine[key]) i = (i + 1) % list.length;
+    fx.lastLine[key] = i;
+    return list[i].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+  }
+
+  function daysBetween(fromKey, toKey) {
+    const a = new Date(`${fromKey}T00:00:00`);
+    const b = new Date(`${toKey}T00:00:00`);
+    return Math.round((b - a) / 86400000);
+  }
+
+  function renderMaidHome() {
+    const row = $('maid-home');
+    row.classList.toggle('is-hidden', !maidOn());
+    if (!maidOn()) return;
+
+    const today = todayKey();
+    const todayCount = state.progress.dailyLogs[today] || 0;
+    const goal = Number(state.progress.settings.dailyGoal || 50);
+    const streak = state.progress.streak || {};
+    const last = streak.lastStudyDate;
+    const due = getTodayPlan().due.length;
+    const hour = new Date().getHours();
+    const hasCards = Object.values(state.progress.cards).some((c) => !c.cleared);
+
+    let key = 'default';
+    if (!hasCards && !last) key = 'first';
+    else if (todayCount >= goal) key = 'doneGoal';
+    else if (todayCount > 0) key = 'studiedToday';
+    else if (last && last !== yesterdayKey() && last !== today) key = 'back';
+    else if (due >= 30) key = 'dueMany';
+    else if (hour < 5) key = 'lateNight';
+    else if (hour < 10) key = 'morning';
+
+    const stamp = `${key}|${today}`;
+    if (stamp === fx.homeKey && !fx.homeDirty) return;
+    fx.homeKey = stamp;
+    fx.homeDirty = false;
+    const activeStreak = last === today || last === yesterdayKey() ? streak.current || 0 : 0;
+    $('maid-home-line').textContent = pickLine(key, {
+      streak: activeStreak + (last === today ? 0 : 1),
+      due,
+      today: todayCount,
+      left: Math.max(0, goal - todayCount),
+      days: last ? daysBetween(last, today) : 0,
+    });
+  }
+
+  function renderHeatmap() {
+    const grid = $('heat-grid');
+    const goal = Number(state.progress.settings.dailyGoal || 50);
+    const logs = state.progress.dailyLogs || {};
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - start.getDay() - (HEAT_WEEKS - 1) * 7);
+    const today = todayKey();
+    grid.innerHTML = '';
+    for (let i = 0; i < HEAT_WEEKS * 7; i += 1) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const key = dayKey(d);
+      if (key > today) break;
+      const count = logs[key] || 0;
+      let level = 0;
+      if (count >= goal * 2) level = 4;
+      else if (count >= goal) level = 3;
+      else if (count >= goal / 2) level = 2;
+      else if (count > 0) level = 1;
+      const cell = document.createElement('span');
+      cell.className = 'heat-cell';
+      cell.dataset.level = String(level);
+      if (key === today) cell.classList.add('is-today');
+      cell.title = `${d.getMonth() + 1}/${d.getDate()}: ${count}語`;
+      grid.appendChild(cell);
+    }
+
+    const cards = Object.values(state.progress.cards).filter((c) => !c.cleared);
+    const started = cards.length;
+    const mastered = cards.filter((c) => c.box >= 3).length;
+    const total = Math.max(1, state.words.length);
+    const days = Object.values(logs).filter((n) => n > 0).length;
+    $('heat-summary').textContent = `学習した日 ${days}日`;
+    $('stack-started').style.width = `${(started / total) * 100}%`;
+    $('stack-mastered').style.width = `${(mastered / total) * 100}%`;
+    $('stack-label').textContent = `${state.words.length}語のうち 着手 ${started}語 ・ 定着 ${mastered}語`;
+  }
+
+  function tone(freq, start, dur, type, gain) {
+    const ctx = fx.audio;
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    amp.gain.setValueAtTime(gain, start);
+    amp.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.connect(amp).connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  }
+
+  // 連続正解が伸びるほど音が上がっていく
+  function playSfx(kind, combo = 0) {
+    if (state.progress.settings.sfx === false) return;
+    try {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return;
+      fx.audio = fx.audio || new Ctor();
+      if (fx.audio.state === 'suspended') fx.audio.resume();
+      const t = fx.audio.currentTime;
+      const base = 523.25 * Math.pow(2, Math.min(combo, 12) / 12);
+      if (kind === 'correct') {
+        tone(base, t, 0.09, 'triangle', 0.08);
+        tone(base * 1.5, t + 0.07, 0.14, 'triangle', 0.08);
+      } else if (kind === 'wrong') {
+        tone(196, t, 0.18, 'sawtooth', 0.04);
+        tone(147, t + 0.1, 0.22, 'sawtooth', 0.04);
+      } else if (kind === 'combo') {
+        [1, 1.25, 1.5, 2].forEach((m, i) => tone(base * m, t + i * 0.06, 0.14, 'triangle', 0.08));
+      } else if (kind === 'fanfare') {
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, t + i * 0.09, 0.24, 'triangle', 0.09));
+      } else if (kind === 'promote') {
+        [880, 1174.66, 1760].forEach((f, i) => tone(f, t + i * 0.05, 0.25, 'sine', 0.06));
+      }
+    } catch (_) {}
+  }
+
+  function showToast(title, sub) {
+    const el = $('fx-toast');
+    $('fx-toast-title').textContent = title;
+    $('fx-toast-sub').textContent = sub || '';
+    $('fx-toast-sub').classList.toggle('is-hidden', !sub);
+    el.classList.remove('is-hidden', 'is-showing');
+    void el.offsetWidth;
+    el.classList.add('is-showing');
+    clearTimeout(fx.toastTimer);
+    fx.toastTimer = setTimeout(() => el.classList.add('is-hidden'), 2200);
+  }
+
+  function burstConfetti(count) {
+    if (!effectsOn()) return;
+    const canvas = $('fx-canvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = ['#1d4ed8', '#15803d', '#f59e0b', '#db2777', '#7c3aed'];
+    const parts = Array.from({ length: count }, () => ({
+      x: canvas.width / 2 + (Math.random() - 0.5) * canvas.width * 0.3,
+      y: canvas.height * 0.3,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -Math.random() * 12 - 4,
+      size: 5 + Math.random() * 6,
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.4,
+      color: colors[Math.floor(Math.random() * colors.length)],
+    }));
+    const startAt = performance.now();
+    cancelAnimationFrame(fx.confettiRaf);
+    const frame = (now) => {
+      const life = (now - startAt) / 1900;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (life >= 1) return;
+      ctx.globalAlpha = Math.min(1, (1 - life) * 2);
+      for (const p of parts) {
+        p.vy += 0.45;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        ctx.restore();
+      }
+      fx.confettiRaf = requestAnimationFrame(frame);
+    };
+    fx.confettiRaf = requestAnimationFrame(frame);
+  }
+
+  function celebrateAnswer(word, isCorrect, info) {
+    const s = state.session;
+    if (!isCorrect) {
+      playSfx('wrong');
+      return;
+    }
+    const combo = s.streak;
+    const isBigCombo = COMBO_MILESTONES.includes(combo);
+    if (effectsOn()) {
+      const badge = $('session-streak-badge');
+      badge.classList.remove('is-pop');
+      void badge.offsetWidth;
+      badge.classList.add('is-pop');
+    }
+    if (info.goalHit) {
+      playSfx('fanfare');
+      showToast('今日の目標を達成', pickLine('goal'));
+      burstConfetti(140);
+    } else if (isBigCombo) {
+      playSfx('combo', combo);
+      const tier = combo >= 30 ? 30 : combo >= 20 ? 20 : combo >= 10 ? 10 : 5;
+      showToast(`${combo} COMBO`, pickLine(`combo${tier}`));
+      burstConfetti(30 + combo * 2);
+    } else if (info.milestone) {
+      playSfx('fanfare');
+      showToast(`${info.milestone}語に到達`, pickLine('milestone', { n: info.milestone }));
+      burstConfetti(100);
+    } else if (info.promoted) {
+      playSfx('promote');
+      showToast('定着', `${word.word} — ${word.meaning}`);
+    } else {
+      playSfx('correct', combo);
+    }
+  }
+
+  function celebrateSummary(acc, missCount) {
+    const key = acc === 100 ? 'perfect' : acc >= 80 ? 'good' : acc >= 60 ? 'mid' : 'low';
+    const line = pickLine(key, { acc, miss: missCount });
+    $('maid-summary').classList.toggle('is-hidden', !line);
+    $('maid-summary-line').textContent = line;
+    $('summary-subtitle').classList.toggle('is-hidden', Boolean(line));
+    if (acc >= 80) {
+      playSfx('fanfare');
+      burstConfetti(acc === 100 ? 180 : 90);
+    }
+    if (effectsOn()) {
+      const el = $('summary-accuracy');
+      const startAt = performance.now();
+      const step = (now) => {
+        const p = Math.min(1, (now - startAt) / 700);
+        el.textContent = `${Math.round(acc * p)}%`;
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+  }
+
   function escapeHtml(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')
@@ -898,6 +1159,8 @@
     $('btn-lv-all').textContent = `全レベル (${totalWords})`;
     $('btn-lv-custom').textContent = `My単語 (${customCount})`;
     renderTodayCard();
+    renderHeatmap();
+    renderMaidHome();
   }
 
   function getPoolByLevel(levelKey) {
@@ -1172,8 +1435,10 @@
       dueAt: now,
       lastReviewedAt: null,
     };
+    const boxBefore = isNewCard ? 0 : prev.box;
 
     const today = todayKey();
+    const countBefore = state.progress.dailyLogs[today] || 0;
     const isFirstToday = !prev.lastReviewedAt || dayKey(prev.lastReviewedAt) !== today;
 
     if (isCorrect) {
@@ -1217,8 +1482,17 @@
     }
 
     const goal = Number(state.progress.settings.dailyGoal || 50);
-    $('topbar-today-count').textContent = `${state.progress.dailyLogs[today] || 0} / ${goal}`;
+    const countAfter = state.progress.dailyLogs[today] || 0;
+    $('topbar-today-count').textContent = `${countAfter} / ${goal}`;
     scheduleSaveProgress();
+
+    // 演出用に、この1問で起きた節目を返す
+    const learned = isNewCard ? Object.values(state.progress.cards).filter((c) => !c.cleared).length : 0;
+    return {
+      promoted: isCorrect && boxBefore < 3 && prev.box >= 3,
+      goalHit: countBefore < goal && countAfter >= goal,
+      milestone: learned === 50 || (learned > 0 && learned % 100 === 0) ? learned : 0,
+    };
   }
 
   function revealWordPromptOnAnswer(word, mode) {
@@ -1339,7 +1613,8 @@
     streakEl.textContent = `連続 ${s.streak}`;
     streakEl.classList.toggle('is-hot', s.streak >= 5);
 
-    recordReview(word, isCorrect);
+    const info = recordReview(word, isCorrect);
+    celebrateAnswer(word, isCorrect, info);
   }
 
   function populateExampleAndHint(word) {
@@ -1418,6 +1693,11 @@
     } else {
       $('summary-subtitle').textContent = '最初は間違えて当たり前です。下のミス単語をすぐやり直すと一気に覚えます。';
     }
+
+    // 直前のコンボ表示がコメントに重ならないよう消してから出す
+    $('fx-toast').classList.add('is-hidden');
+    celebrateSummary(acc, s.missedIds.size);
+    fx.homeDirty = true;
 
     const missedWords = state.words.filter((w) => s.missedIds.has(w.id));
     const missedWrap = $('summary-missed-wrap');
@@ -1769,6 +2049,18 @@
       state.progress.settings.answerStyle = e.target.value;
       scheduleSaveProgress();
     });
+    const bindToggle = (id, key) => {
+      $(id).addEventListener('change', (e) => {
+        state.progress.settings[key] = e.target.checked;
+        fx.homeDirty = true;
+        syncSettingsUI();
+        renderHomeStats();
+        scheduleSaveProgress();
+      });
+    };
+    bindToggle('setting-show-maid', 'showMaid');
+    bindToggle('setting-sfx', 'sfx');
+    bindToggle('setting-effects', 'effects');
     $('setting-speak-example').addEventListener('change', (e) => {
       state.progress.settings.speakExample = e.target.checked;
       scheduleSaveProgress();
@@ -1924,6 +2216,10 @@
     $('setting-daily-goal').value = String(cfg.dailyGoal || 50);
     $('setting-auto-speak').checked = cfg.autoSpeak !== false;
     $('setting-speak-example').checked = cfg.speakExample !== false;
+    $('setting-show-maid').checked = cfg.showMaid !== false;
+    $('setting-sfx').checked = cfg.sfx !== false;
+    $('setting-effects').checked = cfg.effects !== false;
+    document.documentElement.classList.toggle('fx-on', effectsOn());
     $('setting-answer-style').value = cfg.answerStyle || 'auto';
     $('setting-speech-rate').value = String(cfg.speechRate || 0.95);
     $('setting-auto-advance').checked = Boolean(cfg.autoAdvance);

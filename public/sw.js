@@ -1,9 +1,10 @@
-const CACHE_NAME = 'eigo-vocab-v6';
+const CACHE_NAME = 'eigo-vocab-v7';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './maid.js',
   './words.json',
   './manifest.json',
   './icon-192.png',

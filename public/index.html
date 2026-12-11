@@ -61,6 +61,13 @@
     <section id="view-study" class="view is-active">
       <!-- Study Home -->
       <div id="study-home">
+        <div class="maid-row is-hidden" id="maid-home">
+          <div class="maid-avatar" aria-hidden="true"><svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="24" fill="var(--primary-soft)"/><path d="M9 34c-3-16 5-26 15-26s18 10 15 26c-2-7-6-12-15-12s-13 5-15 12z" fill="#3f3a4d"/><circle cx="24" cy="28" r="10" fill="#fde7d9"/><path d="M13.5 24c1-8 5-11 10.500-11s9.500 3 10.500 11c-4-4-7-5-10.500-5s-6.500 1-10.500 5z" fill="#3f3a4d"/><path d="M13 14q2.750-4.500 5.500 0q2.750-4.500 5.500 0q2.750-4.500 5.500 0q2.750-4.500 5.500 0v3h-22z" fill="#ffffff" stroke="#c8c4b8" stroke-width=".8"/><circle cx="20.500" cy="28.500" r="1.200" fill="#3f3a4d"/><circle cx="27.500" cy="28.500" r="1.200" fill="#3f3a4d"/><path d="M21.500 32.500q2.500 2 5 0" stroke="#b4636b" stroke-width="1.100" fill="none" stroke-linecap="round"/></svg></div>
+          <div class="maid-bubble">
+            <span class="maid-name">リゼ</span>
+            <p class="maid-line" id="maid-home-line"></p>
+          </div>
+        </div>
         <div class="kpi-strip">
           <div class="kpi-item">
             <div class="kpi-label">今日の学習</div>
@@ -98,6 +105,19 @@
             <button class="secondary-btn today-btn" id="today-quick-btn" type="button">さくっと 10語</button>
             <button class="primary-btn today-btn" id="today-deep-btn" type="button">がっつり 30語 <span class="kbd-hint">(Enter)</span></button>
           </div>
+        </div>
+
+        <div class="panel heat-panel">
+          <div class="panel-head">
+            <h2 class="panel-title">学習の記録</h2>
+            <span class="panel-hint" id="heat-summary"></span>
+          </div>
+          <div class="heat-grid" id="heat-grid" aria-label="日ごとの学習量"></div>
+          <div class="stack-bar" aria-hidden="true">
+            <div class="stack-fill is-started" id="stack-started"></div>
+            <div class="stack-fill is-mastered" id="stack-mastered"></div>
+          </div>
+          <div class="stack-label" id="stack-label"></div>
         </div>
 
         <details class="manual-setup" id="manual-setup">
@@ -321,6 +341,13 @@
           <div class="summary-head">
             <h2>セット完了</h2>
             <p class="summary-sub" id="summary-subtitle">お疲れさまでした。</p>
+            <div class="maid-row is-hidden" id="maid-summary">
+          <div class="maid-avatar" aria-hidden="true"><svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="24" fill="var(--primary-soft)"/><path d="M9 34c-3-16 5-26 15-26s18 10 15 26c-2-7-6-12-15-12s-13 5-15 12z" fill="#3f3a4d"/><circle cx="24" cy="28" r="10" fill="#fde7d9"/><path d="M13.5 24c1-8 5-11 10.500-11s9.500 3 10.500 11c-4-4-7-5-10.500-5s-6.500 1-10.500 5z" fill="#3f3a4d"/><path d="M13 14q2.750-4.500 5.500 0q2.750-4.500 5.500 0q2.750-4.500 5.500 0q2.750-4.500 5.500 0v3h-22z" fill="#ffffff" stroke="#c8c4b8" stroke-width=".8"/><circle cx="20.500" cy="28.500" r="1.200" fill="#3f3a4d"/><circle cx="27.500" cy="28.500" r="1.200" fill="#3f3a4d"/><path d="M21.500 32.500q2.500 2 5 0" stroke="#b4636b" stroke-width="1.100" fill="none" stroke-linecap="round"/></svg></div>
+          <div class="maid-bubble">
+            <span class="maid-name">リゼ</span>
+            <p class="maid-line" id="maid-summary-line"></p>
+          </div>
+        </div>
           </div>
 
           <div class="summary-stats">
@@ -532,6 +559,30 @@
 
           <div class="setting-row">
             <div>
+              <div class="setting-name">メイドのコメント</div>
+              <div class="setting-desc">ホームとセット終了時に、成績や連続日数に応じてリゼが一言かけます</div>
+            </div>
+            <input type="checkbox" id="setting-show-maid" class="toggle-check" />
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">効果音</div>
+              <div class="setting-desc">正解・不正解・連続正解の節目で音を鳴らします</div>
+            </div>
+            <input type="checkbox" id="setting-sfx" class="toggle-check" />
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">演出（紙吹雪・アニメーション）</div>
+              <div class="setting-desc">連続正解や目標達成のときの動きのある演出</div>
+            </div>
+            <input type="checkbox" id="setting-effects" class="toggle-check" />
+          </div>
+
+          <div class="setting-row">
+            <div>
               <div class="setting-name">解答後に例文を読み上げる</div>
               <div class="setting-desc">答えるたびに例文を音声で流します。文の音に耳を慣らすためON推奨</div>
             </div>
@@ -588,6 +639,13 @@
     </section>
   </main>
 
+  <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
+  <div id="fx-toast" class="fx-toast is-hidden" role="status">
+    <div class="fx-toast-title" id="fx-toast-title"></div>
+    <div class="fx-toast-sub" id="fx-toast-sub"></div>
+  </div>
+
+  <script src="./maid.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
