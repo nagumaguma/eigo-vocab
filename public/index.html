@@ -84,6 +84,24 @@
           </div>
         </div>
 
+        <div class="panel today-panel">
+          <div class="today-head">
+            <h2 class="panel-title">今日の学習（おまかせ）</h2>
+            <div class="today-counts">
+              <span class="today-count">復習 <strong class="tabular" id="today-due">0</strong>語</span>
+              <span class="today-count">新しい単語 あと <strong class="tabular" id="today-new">0</strong>語</span>
+            </div>
+          </div>
+          <p class="today-note" id="today-note"></p>
+          <div class="today-actions" id="today-actions">
+            <button class="secondary-btn today-btn" id="today-quick-btn" type="button">さくっと 10語</button>
+            <button class="primary-btn today-btn" id="today-deep-btn" type="button">がっつり 30語 <span class="kbd-hint">(Enter)</span></button>
+          </div>
+          <button class="secondary-btn today-btn is-hidden" id="today-extra-btn" type="button">新しい単語を10語先取りする</button>
+        </div>
+
+        <details class="manual-setup" id="manual-setup">
+        <summary class="manual-setup-summary">レベルやモードを自分で選ぶ</summary>
         <div class="setup-grid">
           <div class="panel">
             <div class="panel-head">
@@ -152,7 +170,11 @@
                 <span class="mode-title">リスニング4択</span>
                 <span class="mode-desc">文字を隠して音声だけで意味を当てる。</span>
               </button>
-              <button class="mode-option mode-option-wide" data-mode="weak" type="button">
+              <button class="mode-option" data-mode="typing" type="button">
+                <span class="mode-title">英語入力（スペル）</span>
+                <span class="mode-desc">意味と例文を見て、英語を自分で打ち込む。いちばん記憶に残る。</span>
+              </button>
+              <button class="mode-option" data-mode="weak" type="button">
                 <span class="mode-title">弱点・復習集中</span>
                 <span class="mode-desc">間違えた語・時間切れの語を例文穴埋め＋3秒制限で集中的に潰す。</span>
               </button>
@@ -183,6 +205,7 @@
             </button>
           </div>
         </div>
+        </details>
       </div>
 
       <!-- Active Drill Session -->
@@ -247,6 +270,21 @@
               </div>
             </div>
           </div>
+
+          <!-- Typing Area -->
+          <form id="typing-area" class="typing-area is-hidden" autocomplete="off">
+            <div class="typing-hint">
+              <span class="typing-meaning" id="typing-meaning"></span>
+              <span class="typing-mask" id="typing-mask"></span>
+            </div>
+            <div class="typing-row">
+              <input type="text" id="typing-input" class="input-field typing-input" lang="en" inputmode="latin"
+                autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
+                aria-label="英語で入力" placeholder="英語で入力" />
+              <button class="primary-btn" id="typing-submit-btn" type="submit">答える <span class="kbd-hint">(Enter)</span></button>
+            </div>
+            <button class="ghost-btn typing-giveup" id="typing-giveup-btn" type="button">わからない</button>
+          </form>
 
           <!-- Answer Feedback (Example + Hint) -->
           <div id="feedback-box" class="feedback-box is-hidden">
@@ -452,6 +490,31 @@
               <option value="30">30語 / 日</option>
               <option value="50">50語 / 日</option>
               <option value="100">100語 / 日</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">1日に進める新しい単語の数</div>
+              <div class="setting-desc">「今日の学習」で新しく出す上限。増やしすぎると翌日以降の復習が積み上がります</div>
+            </div>
+            <select id="setting-new-limit" class="select-field">
+              <option value="10">10語 / 日</option>
+              <option value="20">20語 / 日</option>
+              <option value="30">30語 / 日</option>
+              <option value="50">50語 / 日</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">覚えかけの単語の答え方</div>
+              <div class="setting-desc">「今日の学習」で2回以上正解した単語の出し方。自動はPCで入力、スマホでめくり</div>
+            </div>
+            <select id="setting-answer-style" class="select-field">
+              <option value="auto">自動</option>
+              <option value="type">英語を入力する</option>
+              <option value="tap">めくって自己判定</option>
             </select>
           </div>
 

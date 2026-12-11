@@ -1435,3 +1435,121 @@ button {
     display: none;
   }
 }
+
+/* ==================== TODAY SESSION & TYPING ==================== */
+.today-panel {
+  margin-bottom: 16px;
+  border-color: var(--primary-border);
+}
+
+.today-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.today-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 14px;
+  color: var(--ink-secondary);
+}
+
+.today-count strong {
+  font-size: 20px;
+  color: var(--ink);
+}
+
+.today-note {
+  margin: 8px 0 14px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.today-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.today-btn {
+  min-height: 52px;
+  width: 100%;
+}
+
+.manual-setup-summary {
+  cursor: pointer;
+  padding: 10px 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.manual-setup[open] .manual-setup-summary {
+  margin-bottom: 6px;
+}
+
+.typing-area {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.typing-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px 18px;
+}
+
+.typing-meaning {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.typing-mask {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  letter-spacing: 3px;
+  white-space: pre;
+  color: var(--ink-muted);
+}
+
+.typing-row {
+  display: flex;
+  gap: 10px;
+}
+
+.typing-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.typing-input.is-correct {
+  border-color: var(--success);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.typing-input.is-wrong {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.typing-giveup {
+  align-self: center;
+}
+
+@media (max-width: 560px) {
+  .today-actions {
+    grid-template-columns: 1fr;
+  }
+}

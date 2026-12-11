@@ -18,7 +18,14 @@
     flashcard: 'フラッシュカード',
     listening: 'リスニング4択',
     weak: '弱点・復習集中',
+    typing: '英語入力',
+    today: '今日の学習',
   };
+
+  const TODAY_QUICK_SIZE = 10;
+  const TODAY_DEEP_SIZE = 30;
+  const MAX_RETRIES_PER_WORD = 3;
+  const SOON_WINDOW_MS = 30 * 60 * 1000;
 
   const IRREGULAR_FORMS = {
     be: ['am', 'is', 'are', 'was', 'were', 'been', 'being'],
@@ -93,9 +100,12 @@
         theme: 'light',
         speechRate: 0.95,
         speedTimerSeconds: 'auto',
+        dailyNewLimit: 20,
+        answerStyle: 'auto',
       },
       cards: {},
       dailyLogs: {},
+      dailyNew: {},
       streak: { current: 0, best: 0, lastStudyDate: null },
       updatedAt: null,
     };
@@ -173,6 +183,177 @@
     if (!card) return false;
     if (card.box === 0 && card.wrong > 0) return true;
     return typeof card.dueAt === 'number' && card.dueAt <= now;
+  }
+
+  function isTouchDevice() {
+    return window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 640;
+  }
+
+  // 今日の学習では、定着の段階に合わせて思い出す負荷を上げていく
+  function pickFormat(mode, word) {
+    if (mode === 'weak') return 'cloze';
+    if (mode !== 'today') return mode;
+    const card = getCard(word.id);
+    if (!card || card.box === 0) return 'quiz';
+    if (card.box === 1) return 'cloze';
+    const style = state.progress.settings.answerStyle || 'auto';
+    if (style === 'type') return 'typing';
+    if (style === 'tap') return 'flashcard';
+    return isTouchDevice() ? 'flashcard' : 'typing';
+  }
+
+  function getTodayPlan() {
+    const now = Date.now();
+    const limit = Number(state.progress.settings.dailyNewLimit || 20);
+    const learnedNew = (state.progress.dailyNew || {})[todayKey()] || 0;
+    const due = [];
+    const fresh = [];
+    let soon = 0;
+    for (const w of state.words) {
+      const card = getCard(w.id);
+      if (!card) {
+        fresh.push(w);
+      } else if (isDueOrWeak(w.id, now)) {
+        due.push(w);
+      } else if (card.dueAt - now <= SOON_WINDOW_MS) {
+        soon += 1;
+      }
+    }
+    due.sort((a, b) => (getCard(a.id).dueAt || 0) - (getCard(b.id).dueAt || 0));
+    // 自分で追加した単語を先に、あとはレベルの低い順に進める
+    fresh.sort((a, b) => (b.custom ? 1 : 0) - (a.custom ? 1 : 0) || a.level - b.level);
+    return { due, fresh, soon, newLeft: Math.min(fresh.length, Math.max(0, limit - learnedNew)) };
+  }
+
+  function buildTodayQueue(size, extraNew) {
+    const plan = getTodayPlan();
+    const due = plan.due.slice(0, size);
+    const newAllowed = extraNew ? plan.fresh.length : plan.newLeft;
+    const newCount = Math.max(0, Math.min(size - due.length, newAllowed));
+    return [...shuffle(due), ...shuffle(plan.fresh.slice(0, newCount))];
+  }
+
+  function renderTodayCard() {
+    const plan = getTodayPlan();
+    const hasWork = plan.due.length + plan.newLeft > 0;
+    $('today-due').textContent = String(plan.due.length);
+    $('today-new').textContent = String(plan.newLeft);
+    let note = '復習を先に出し、残りを新しい単語で埋めます。間違えた語は正解するまで戻ってきます。';
+    if (!hasWork && plan.soon > 0) {
+      note = `今日の分は完了です。${plan.soon}語が30分以内に復習へ戻ります。`;
+    } else if (!hasWork) {
+      note = '今日の分は完了です。続けるなら新しい単語を先取りできます。';
+    }
+    $('today-note').textContent = note;
+    $('today-actions').classList.toggle('is-hidden', !hasWork);
+    $('today-extra-btn').classList.toggle('is-hidden', hasWork || plan.fresh.length === 0);
+    return hasWork;
+  }
+
+  function startToday(size, extraNew = false) {
+    startSession(null, { mode: 'today', size, extraNew });
+  }
+
+  function normalizeAnswer(str) {
+    return String(str || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\u2019`]/g, "'")
+      .replace(/[.,!?]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function editDistance(a, b) {
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i += 1) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j += 1) {
+        row[j] = Math.min(row[j - 1] + 1, prev[j] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = row;
+    }
+    return prev[b.length];
+  }
+
+  // 見出し語そのものと、例文に出てくる活用形のどちらで答えても正解にする
+  function getAcceptedAnswers(word) {
+    const accepted = [normalizeAnswer(word.word)];
+    const match = (word.example || '').match(buildWordPattern(word.word));
+    if (match) accepted.push(normalizeAnswer(match[0]));
+    return accepted;
+  }
+
+  function gradeTyped(word, input) {
+    const typed = normalizeAnswer(input);
+    const accepted = getAcceptedAnswers(word);
+    if (accepted.includes(typed)) return 'correct';
+    const isNear = accepted.some((ans) => {
+      const allowed = ans.length >= 7 ? 2 : ans.length >= 4 ? 1 : 0;
+      return allowed > 0 && editDistance(typed, ans) <= allowed;
+    });
+    return isNear ? 'near' : 'wrong';
+  }
+
+  function makeTypingMask(rawWord) {
+    return rawWord
+      .trim()
+      .split(/\s+/)
+      .map((tok, i) => (i === 0 ? tok[0] + '_'.repeat(tok.length - 1) : '_'.repeat(tok.length)))
+      .join('  ');
+  }
+
+  function setTypingEnabled(enabled) {
+    $('typing-input').disabled = !enabled;
+    $('typing-submit-btn').disabled = !enabled;
+    $('typing-giveup-btn').disabled = !enabled;
+  }
+
+  function setupTypingQuestion(word) {
+    const input = $('typing-input');
+    input.value = '';
+    input.classList.remove('is-correct', 'is-wrong');
+    setTypingEnabled(true);
+    $('typing-meaning').textContent = word.meaning;
+    $('typing-mask').textContent = makeTypingMask(word.word);
+    input.focus({ preventScroll: true });
+  }
+
+  function handleTypedAnswer(giveUp) {
+    const s = state.session;
+    if (!s || s.answered || s.format !== 'typing') return;
+    const input = $('typing-input');
+    if (!giveUp && !normalizeAnswer(input.value)) return;
+    const word = s.queue[s.index];
+    const result = giveUp ? 'wrong' : gradeTyped(word, input.value);
+
+    s.answered = true;
+    setTypingEnabled(false);
+    input.blur();
+    input.classList.add(result === 'correct' ? 'is-correct' : 'is-wrong');
+    revealWordPromptOnAnswer(word, 'typing');
+
+    if (result === 'near') {
+      // つづりの打ち間違いは記録を下げず、同じセット内でもう一度出す
+      requeueWord(word);
+      showFeedback(word, false, false, true);
+    } else {
+      applySessionResult(word, result === 'correct');
+      showFeedback(word, result === 'correct');
+    }
+
+    if (state.progress.settings.autoSpeak) speakText(word.word);
+    if (result === 'correct' && state.progress.settings.autoAdvance) {
+      state.autoAdvanceTimer = setTimeout(() => nextQuestion(), 800);
+    }
+  }
+
+  function requeueWord(word) {
+    const s = state.session;
+    const count = s.retryCounts.get(word.id) || 0;
+    if (count >= MAX_RETRIES_PER_WORD) return;
+    s.retryCounts.set(word.id, count + 1);
+    s.queue.splice(Math.min(s.queue.length, s.index + 4), 0, word);
   }
 
   function escapeHtml(str) {
@@ -380,6 +561,7 @@
     }
     $('btn-lv-all').textContent = `全レベル (${totalWords})`;
     $('btn-lv-custom').textContent = `My単語 (${customCount})`;
+    renderTodayCard();
   }
 
   function getPoolByLevel(levelKey) {
@@ -437,13 +619,26 @@
     return ordered;
   }
 
-  function startSession(customSubset = null) {
+  function startSession(customSubset = null, opts = {}) {
     clearTimeout(state.autoAdvanceTimer);
     warmUpSpeech();
-    const mode = state.selectedMode;
-    const size = customSubset ? customSubset.length : state.selectedSize;
-    const queue = buildQueue(state.selectedLevel, mode, size, customSubset);
+    const mode = opts.mode || state.selectedMode;
+    const baseSize = opts.size ?? state.selectedSize;
+    const size = customSubset ? customSubset.length : baseSize;
+    let queue;
+    if (customSubset && customSubset.length > 0) {
+      queue = shuffle(customSubset);
+    } else if (mode === 'today') {
+      queue = buildTodayQueue(size, Boolean(opts.extraNew));
+    } else {
+      queue = buildQueue(state.selectedLevel, mode, size);
+    }
+    state.lastStart = { mode, size: baseSize };
 
+    if (queue.length === 0 && mode === 'today') {
+      endSessionToHome();
+      return;
+    }
     if (queue.length === 0) {
       alert(
         mode === 'weak'
@@ -464,7 +659,8 @@
       correctCount: 0,
       streak: 0,
       missedIds: new Set(),
-      retriedIds: new Set(),
+      retryCounts: new Map(),
+      format: null,
       currentChoices: [],
     };
 
@@ -525,8 +721,12 @@
     }
 
     const word = s.queue[s.index];
+    const format = pickFormat(s.mode, word);
+    s.format = format;
     s.answered = false;
     s.revealed = false;
+    s.currentChoices = [];
+    const isFirstEncounter = s.mode === 'today' && !getCard(word.id);
 
     const totalLabel = s.isEndless ? `${s.totalAnswered + 1}語目` : `${s.index + 1} / ${s.queue.length}`;
     $('session-counter').textContent = totalLabel;
@@ -550,9 +750,19 @@
     const wordMain = $('card-word');
     const phoneticEl = $('card-phonetic');
     wordMain.className = 'word-main';
-    const useCloze = s.mode === 'cloze' || s.mode === 'weak';
+    const useCloze = format === 'cloze';
 
-    if (s.mode === 'listening') {
+    if (format === 'typing') {
+      const clozeHtml = makeClozeHtml(word, false);
+      wordMain.classList.add('is-cloze-sentence');
+      if (clozeHtml) {
+        wordMain.innerHTML = clozeHtml;
+        phoneticEl.textContent = word.exampleJa || '';
+      } else {
+        wordMain.textContent = word.meaning;
+        phoneticEl.textContent = '英語で入力';
+      }
+    } else if (format === 'listening') {
       wordMain.textContent = '音声を聞いて意味を選択';
       wordMain.classList.add('is-listening-hidden');
       phoneticEl.textContent = '';
@@ -574,14 +784,17 @@
 
     $('feedback-box').classList.add('is-hidden');
 
-    if (s.mode === 'flashcard') {
-      $('quiz-area').classList.add('is-hidden');
-      $('flashcard-area').classList.remove('is-hidden');
+    const isChoice = format === 'quiz' || format === 'cloze' || format === 'listening';
+    $('quiz-area').classList.toggle('is-hidden', !isChoice);
+    $('flashcard-area').classList.toggle('is-hidden', format !== 'flashcard');
+    $('typing-area').classList.toggle('is-hidden', format !== 'typing');
+
+    if (format === 'flashcard') {
       $('fc-reveal-btn').classList.remove('is-hidden');
       $('fc-answer-box').classList.add('is-hidden');
+    } else if (format === 'typing') {
+      setupTypingQuestion(word);
     } else {
-      $('flashcard-area').classList.add('is-hidden');
-      $('quiz-area').classList.remove('is-hidden');
       s.currentChoices = generateChoices(word);
       const quizArea = $('quiz-area');
       quizArea.innerHTML = '';
@@ -597,19 +810,23 @@
       });
 
       const rawTimer = state.progress.settings.speedTimerSeconds ?? 'auto';
-      const timerSec = rawTimer === 'auto' ? (s.mode === 'cloze' ? 5 : 3) : Number(rawTimer);
-      if (timerSec > 0) {
+      const autoSec = format === 'cloze' && s.mode !== 'weak' ? 5 : 3;
+      const timerSec = rawTimer === 'auto' ? autoSec : Number(rawTimer);
+      // 初めて見る単語は時間切れにしない
+      if (timerSec > 0 && !isFirstEncounter) {
         startSpeedTimer(timerSec);
       }
     }
 
-    if (s.mode === 'listening' || (!useCloze && state.progress.settings.autoSpeak)) {
+    const speaksWord = format === 'quiz' || format === 'flashcard';
+    if (format === 'listening' || (speaksWord && state.progress.settings.autoSpeak)) {
       speakText(word.word);
     }
   }
 
   function recordReview(word, isCorrect) {
     const now = Date.now();
+    const isNewCard = !state.progress.cards[word.id];
     const prev = state.progress.cards[word.id] || {
       box: 0,
       correct: 0,
@@ -640,6 +857,11 @@
     prev.lastReviewedAt = now;
     state.progress.cards[word.id] = prev;
 
+    if (isNewCard) {
+      const dailyNew = state.progress.dailyNew || {};
+      dailyNew[today] = (dailyNew[today] || 0) + 1;
+      state.progress.dailyNew = dailyNew;
+    }
     // 今日の学習語数は、同じ単語を何度解いても1語と数える
     if (isFirstToday) {
       state.progress.dailyLogs[today] = (state.progress.dailyLogs[today] || 0) + 1;
@@ -667,7 +889,7 @@
       $('card-word').textContent = word.word;
       $('card-word').classList.remove('is-listening-hidden');
       $('card-phonetic').textContent = word.phonetic || '';
-    } else if (mode === 'cloze' || mode === 'weak') {
+    } else if (mode === 'cloze' || mode === 'typing') {
       const filled = makeClozeHtml(word, true);
       if (filled) {
         $('card-word').innerHTML = filled;
@@ -679,12 +901,12 @@
 
   function handleTimeout() {
     const s = state.session;
-    if (!s || s.answered || s.mode === 'flashcard') return;
+    if (!s || s.answered || s.format === 'flashcard' || s.format === 'typing') return;
     s.answered = true;
     stopSpeedTimer();
 
     const word = s.queue[s.index];
-    revealWordPromptOnAnswer(word, s.mode);
+    revealWordPromptOnAnswer(word, s.format);
 
     const buttons = $('quiz-area').querySelectorAll('.choice-btn');
     buttons.forEach((btn, idx) => {
@@ -703,7 +925,7 @@
 
   function handleChoiceAnswer(choiceIdx) {
     const s = state.session;
-    if (!s || s.answered) return;
+    if (!s || s.answered || !s.currentChoices[choiceIdx]) return;
     s.answered = true;
     stopSpeedTimer();
 
@@ -711,7 +933,7 @@
     const picked = s.currentChoices[choiceIdx];
     const isCorrect = picked && picked.id === word.id;
 
-    revealWordPromptOnAnswer(word, s.mode);
+    revealWordPromptOnAnswer(word, s.format);
 
     const buttons = $('quiz-area').querySelectorAll('.choice-btn');
     buttons.forEach((btn, idx) => {
@@ -729,7 +951,7 @@
     applySessionResult(word, isCorrect);
     showFeedback(word, isCorrect, false);
 
-    if ((s.mode === 'cloze' || s.mode === 'weak') && state.progress.settings.autoSpeak) {
+    if (s.format === 'cloze' && state.progress.settings.autoSpeak) {
       speakText(word.word);
     }
 
@@ -742,7 +964,7 @@
 
   function revealFlashcard() {
     const s = state.session;
-    if (!s || s.mode !== 'flashcard' || s.revealed) return;
+    if (!s || s.format !== 'flashcard' || s.revealed) return;
     s.revealed = true;
     const word = s.queue[s.index];
 
@@ -762,7 +984,7 @@
 
   function judgeFlashcard(isKnown) {
     const s = state.session;
-    if (!s || s.mode !== 'flashcard' || !s.revealed || s.answered) return;
+    if (!s || s.format !== 'flashcard' || !s.revealed || s.answered) return;
     s.answered = true;
     const word = s.queue[s.index];
     applySessionResult(word, isKnown);
@@ -778,12 +1000,8 @@
     } else {
       s.streak = 0;
       s.missedIds.add(word.id);
-      // Queue 1 immediate retry later in the same session
-      if (!s.isEndless && !s.retriedIds.has(word.id)) {
-        s.retriedIds.add(word.id);
-        const insertAt = Math.min(s.queue.length, s.index + 4);
-        s.queue.splice(insertAt, 0, word);
-      }
+      // 間違えた語は、同じセット内で少し間を空けてもう一度出す
+      requeueWord(word);
     }
 
     const streakEl = $('session-streak-badge');
@@ -812,9 +1030,10 @@
     }
   }
 
-  function showFeedback(word, isCorrect, isTimeout = false) {
+  function showFeedback(word, isCorrect, isTimeout = false, isNear = false) {
     const resEl = $('feedback-result-text');
-    const isCloze = state.session?.mode === 'cloze' || state.session?.mode === 'weak';
+    const format = state.session?.format;
+    const isCloze = format === 'cloze' || format === 'typing';
     const answerText = isCloze
       ? `${word.word}（${word.meaning}）`
       : word.meaning;
@@ -822,6 +1041,8 @@
       resEl.textContent = isCloze
         ? `正解 — ${word.word}（${word.meaning}）`
         : '正解';
+    } else if (isNear) {
+      resEl.textContent = `惜しい — つづりは「${word.word}」。もう一度出ます`;
     } else if (isTimeout) {
       resEl.textContent = `時間切れ — 正解は「${answerText}」`;
     } else {
@@ -875,7 +1096,7 @@
     if (missedWords.length > 0) {
       missedWrap.classList.remove('is-hidden');
       retryBtn.classList.remove('is-hidden');
-      retryBtn.onclick = () => startSession(missedWords);
+      retryBtn.onclick = () => startSession(missedWords, state.lastStart || {});
       missedWords.forEach((w) => {
         const li = document.createElement('li');
         li.className = 'missed-item';
@@ -1067,6 +1288,14 @@
     });
 
     $('start-session-btn').addEventListener('click', () => startSession());
+    $('today-quick-btn').addEventListener('click', () => startToday(TODAY_QUICK_SIZE));
+    $('today-deep-btn').addEventListener('click', () => startToday(TODAY_DEEP_SIZE));
+    $('today-extra-btn').addEventListener('click', () => startToday(TODAY_QUICK_SIZE, true));
+    $('typing-area').addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleTypedAnswer(false);
+    });
+    $('typing-giveup-btn').addEventListener('click', () => handleTypedAnswer(true));
     $('exit-session-btn').addEventListener('click', () => {
       if (state.session && state.session.totalAnswered > 0 && state.session.isEndless) {
         showSessionSummary();
@@ -1076,6 +1305,7 @@
     });
 
     $('speak-word-btn').addEventListener('click', () => {
+      if (state.session?.format === 'typing' && !state.session.answered) return;
       if (state.session) speakText(state.session.queue[state.session.index]?.word);
     });
     $('speak-example-btn').addEventListener('click', () => {
@@ -1087,7 +1317,7 @@
     $('fc-still-btn').addEventListener('click', () => judgeFlashcard(false));
     $('fc-known-btn').addEventListener('click', () => judgeFlashcard(true));
 
-    $('another-set-btn').addEventListener('click', () => startSession());
+    $('another-set-btn').addEventListener('click', () => startSession(null, state.lastStart || {}));
     $('back-home-btn').addEventListener('click', endSessionToHome);
 
     // Word list filters
@@ -1183,6 +1413,15 @@
       renderHomeStats();
       scheduleSaveProgress();
     });
+    $('setting-new-limit').addEventListener('change', (e) => {
+      state.progress.settings.dailyNewLimit = Number(e.target.value);
+      renderHomeStats();
+      scheduleSaveProgress();
+    });
+    $('setting-answer-style').addEventListener('change', (e) => {
+      state.progress.settings.answerStyle = e.target.value;
+      scheduleSaveProgress();
+    });
     $('setting-auto-speak').addEventListener('change', (e) => {
       state.progress.settings.autoSpeak = e.target.checked;
       scheduleSaveProgress();
@@ -1248,6 +1487,7 @@
       if (!confirm('学習履歴とSRS記録をすべて初期化します。よろしいですか？')) return;
       state.progress.cards = {};
       state.progress.dailyLogs = {};
+      state.progress.dailyNew = {};
       state.progress.streak = { current: 0, best: 0, lastStudyDate: null };
       scheduleSaveProgress();
       renderHomeStats();
@@ -1258,25 +1498,31 @@
     window.addEventListener('keydown', (e) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.isComposing) return;
 
       if (state.activeView !== 'study') return;
 
       const s = state.session;
       if (!s) {
-        if (e.key === 'Enter' && !$('study-home').classList.contains('is-hidden')) {
+        if (e.key === 'Enter' && !e.repeat && !$('study-home').classList.contains('is-hidden')) {
           e.preventDefault();
-          startSession();
+          if (renderTodayCard()) {
+            startToday(isTouchDevice() ? TODAY_QUICK_SIZE : TODAY_DEEP_SIZE);
+          } else {
+            startSession();
+          }
         }
         return;
       }
 
       if (e.key === 'r' || e.key === 'R') {
+        if (s.format === 'typing' && !s.answered) return;
         e.preventDefault();
         speakText(s.queue[s.index]?.word);
         return;
       }
 
-      if (s.mode === 'flashcard') {
+      if (s.format === 'flashcard') {
         if (!s.revealed && (e.key === ' ' || e.key === 'Enter')) {
           e.preventDefault();
           revealFlashcard();
@@ -1298,7 +1544,7 @@
           e.preventDefault();
           handleChoiceAnswer(Number(e.key) - 1);
         }
-      } else if (e.key === 'Enter' || e.key === ' ') {
+      } else if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
         e.preventDefault();
         nextQuestion();
       }
@@ -1322,6 +1568,8 @@
     applyTheme(cfg.theme);
     $('setting-daily-goal').value = String(cfg.dailyGoal || 50);
     $('setting-auto-speak').checked = cfg.autoSpeak !== false;
+    $('setting-new-limit').value = String(cfg.dailyNewLimit || 20);
+    $('setting-answer-style').value = cfg.answerStyle || 'auto';
     $('setting-speech-rate').value = String(cfg.speechRate || 0.95);
     $('setting-auto-advance').checked = Boolean(cfg.autoAdvance);
     const timerVal = cfg.speedTimerSeconds === 'auto' || typeof cfg.speedTimerSeconds === 'number' ? cfg.speedTimerSeconds : 'auto';
@@ -1431,6 +1679,10 @@
       for (const [day, cnt] of Object.entries(localProgress.dailyLogs || {})) {
         mergedLogs[day] = Math.max(mergedLogs[day] || 0, cnt || 0);
       }
+      const mergedNew = { ...(apiProgress.dailyNew || {}) };
+      for (const [day, cnt] of Object.entries(localProgress.dailyNew || {})) {
+        mergedNew[day] = Math.max(mergedNew[day] || 0, cnt || 0);
+      }
       const localTs = Date.parse(localProgress.updatedAt || 0) || 0;
       const apiTs = Date.parse(apiProgress.updatedAt || 0) || 0;
       const newer = localTs >= apiTs ? localProgress : apiProgress;
@@ -1439,6 +1691,7 @@
         ...newer,
         cards: mergedCards,
         dailyLogs: mergedLogs,
+        dailyNew: mergedNew,
         settings: { ...baseDef.settings, ...(newer.settings || {}) },
       };
     } else {
@@ -1450,6 +1703,12 @@
       };
     }
     saveLocalJson(STORAGE_PROGRESS_KEY, state.progress);
+
+    // スマホは「さくっと」、PCは「がっつり」を主ボタンにする
+    const touch = isTouchDevice();
+    $('today-quick-btn').className = touch ? 'primary-btn today-btn' : 'secondary-btn today-btn';
+    $('today-deep-btn').className = touch ? 'secondary-btn today-btn' : 'primary-btn today-btn';
+    $('manual-setup').open = !touch;
 
     syncSettingsUI();
     bindEvents();
