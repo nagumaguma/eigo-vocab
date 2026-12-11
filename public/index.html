@@ -89,7 +89,7 @@
             <h2 class="panel-title">今日の学習（おまかせ）</h2>
             <div class="today-counts">
               <span class="today-count">復習 <strong class="tabular" id="today-due">0</strong>語</span>
-              <span class="today-count">新しい単語 あと <strong class="tabular" id="today-new">0</strong>語</span>
+              <span class="today-count">未学習 <strong class="tabular" id="today-new">0</strong>語</span>
             </div>
           </div>
           <p class="today-note" id="today-note"></p>
@@ -97,7 +97,6 @@
             <button class="secondary-btn today-btn" id="today-quick-btn" type="button">さくっと 10語</button>
             <button class="primary-btn today-btn" id="today-deep-btn" type="button">がっつり 30語 <span class="kbd-hint">(Enter)</span></button>
           </div>
-          <button class="secondary-btn today-btn is-hidden" id="today-extra-btn" type="button">新しい単語を10語先取りする</button>
         </div>
 
         <details class="manual-setup" id="manual-setup">
@@ -480,6 +479,23 @@
             <div id="mobile-url-list" class="mobile-url-list">読み込み中...</div>
           </div>
 
+          <div class="setting-row setting-row-block">
+            <div>
+              <div class="setting-name">PCとスマホで記録を同期する</div>
+              <div class="setting-desc">学習記録をGitHubのGistに保存し、端末どうしで合流させます。使う端末ごとに1回、Gistの読み書き権限だけを付けたトークンを入力してください。トークンはこの端末の中だけに保存されます</div>
+            </div>
+            <form id="sync-connect" class="sync-row" autocomplete="off">
+              <input type="password" id="sync-token-input" class="input-field sync-token-input" autocomplete="off"
+                aria-label="GitHubトークン" placeholder="GitHubトークンを貼り付け" />
+              <button type="submit" class="secondary-btn" id="sync-connect-btn">同期を始める</button>
+            </form>
+            <div id="sync-connected" class="sync-row is-hidden">
+              <button type="button" class="secondary-btn" id="sync-now-btn">今すぐ同期</button>
+              <button type="button" class="ghost-btn" id="sync-disconnect-btn">この端末の連携を解除</button>
+            </div>
+            <div id="sync-status" class="form-status" aria-live="polite"></div>
+          </div>
+
           <div class="setting-row">
             <div>
               <div class="setting-name">1日の目標語数</div>
@@ -490,19 +506,6 @@
               <option value="30">30語 / 日</option>
               <option value="50">50語 / 日</option>
               <option value="100">100語 / 日</option>
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div>
-              <div class="setting-name">1日に進める新しい単語の数</div>
-              <div class="setting-desc">「今日の学習」で新しく出す上限。増やしすぎると翌日以降の復習が積み上がります</div>
-            </div>
-            <select id="setting-new-limit" class="select-field">
-              <option value="10">10語 / 日</option>
-              <option value="20">20語 / 日</option>
-              <option value="30">30語 / 日</option>
-              <option value="50">50語 / 日</option>
             </select>
           </div>
 
@@ -562,7 +565,7 @@
           <div class="setting-row">
             <div>
               <div class="setting-name">学習データのバックアップ・初期化</div>
-              <div class="setting-desc">学習記録はこの端末に自動保存されます（PCとスマホ間の移行はJSON書き出し/読み込みを使用）</div>
+              <div class="setting-desc">学習記録はこの端末に自動保存されます（JSONの書き出しと読み込みでバックアップできます）</div>
             </div>
             <div class="setting-actions">
               <button type="button" class="secondary-btn" id="export-progress-btn">JSON書き出し</button>

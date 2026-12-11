@@ -60,7 +60,6 @@ function defaultProgress() {
       theme: 'light',
       speechRate: 0.95,
       speedTimerSeconds: 'auto',
-      dailyNewLimit: 20,
       answerStyle: 'auto',
     },
     cards: {},

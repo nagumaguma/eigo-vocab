@@ -1553,3 +1553,15 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+.sync-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.sync-token-input {
+  flex: 1;
+  min-width: 200px;
+}

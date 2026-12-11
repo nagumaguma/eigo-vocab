@@ -74,6 +74,10 @@
 
   const STORAGE_PROGRESS_KEY = 'eigo_vocab_progress_v1';
   const STORAGE_CUSTOM_KEY = 'eigo_vocab_custom_words_v1';
+  const STORAGE_DELETED_KEY = 'eigo_vocab_custom_deleted_v1';
+  const STORAGE_SYNC_KEY = 'eigo_vocab_sync_v1';
+  const SYNC_FILE = 'eigo-vocab-sync.json';
+  const GITHUB_API = 'https://api.github.com';
 
   const state = {
     words: [],
@@ -100,13 +104,13 @@
         theme: 'light',
         speechRate: 0.95,
         speedTimerSeconds: 'auto',
-        dailyNewLimit: 20,
         answerStyle: 'auto',
       },
       cards: {},
       dailyLogs: {},
       dailyNew: {},
       streak: { current: 0, best: 0, lastStudyDate: null },
+      resetAt: 0,
       updatedAt: null,
     };
   }
@@ -161,7 +165,9 @@
   }
 
   function getCard(wordId) {
-    return state.progress.cards[wordId] || null;
+    // 「未習得に戻す」は同期で復活しないよう、消さずに印を付けて無いものとして扱う
+    const card = state.progress.cards[wordId];
+    return card && !card.cleared ? card : null;
   }
 
   function getCardStatus(wordId) {
@@ -204,8 +210,6 @@
 
   function getTodayPlan() {
     const now = Date.now();
-    const limit = Number(state.progress.settings.dailyNewLimit || 20);
-    const learnedNew = (state.progress.dailyNew || {})[todayKey()] || 0;
     const due = [];
     const fresh = [];
     let soon = 0;
@@ -222,36 +226,34 @@
     due.sort((a, b) => (getCard(a.id).dueAt || 0) - (getCard(b.id).dueAt || 0));
     // 自分で追加した単語を先に、あとはレベルの低い順に進める
     fresh.sort((a, b) => (b.custom ? 1 : 0) - (a.custom ? 1 : 0) || a.level - b.level);
-    return { due, fresh, soon, newLeft: Math.min(fresh.length, Math.max(0, limit - learnedNew)) };
+    return { due, fresh, soon };
   }
 
-  function buildTodayQueue(size, extraNew) {
+  function buildTodayQueue(size) {
     const plan = getTodayPlan();
     const due = plan.due.slice(0, size);
-    const newAllowed = extraNew ? plan.fresh.length : plan.newLeft;
-    const newCount = Math.max(0, Math.min(size - due.length, newAllowed));
+    const newCount = Math.max(0, size - due.length);
     return [...shuffle(due), ...shuffle(plan.fresh.slice(0, newCount))];
   }
 
   function renderTodayCard() {
     const plan = getTodayPlan();
-    const hasWork = plan.due.length + plan.newLeft > 0;
+    const hasWork = plan.due.length + plan.fresh.length > 0;
     $('today-due').textContent = String(plan.due.length);
-    $('today-new').textContent = String(plan.newLeft);
+    $('today-new').textContent = String(plan.fresh.length);
     let note = '復習を先に出し、残りを新しい単語で埋めます。間違えた語は正解するまで戻ってきます。';
     if (!hasWork && plan.soon > 0) {
-      note = `今日の分は完了です。${plan.soon}語が30分以内に復習へ戻ります。`;
+      note = `すべての単語を学習済みです。${plan.soon}語が30分以内に復習へ戻ります。`;
     } else if (!hasWork) {
-      note = '今日の分は完了です。続けるなら新しい単語を先取りできます。';
+      note = 'すべての単語を学習済みです。復習の時期が来た単語からここに出ます。';
     }
     $('today-note').textContent = note;
     $('today-actions').classList.toggle('is-hidden', !hasWork);
-    $('today-extra-btn').classList.toggle('is-hidden', hasWork || plan.fresh.length === 0);
     return hasWork;
   }
 
-  function startToday(size, extraNew = false) {
-    startSession(null, { mode: 'today', size, extraNew });
+  function startToday(size) {
+    startSession(null, { mode: 'today', size });
   }
 
   function normalizeAnswer(str) {
@@ -361,6 +363,277 @@
     if (count >= MAX_RETRIES_PER_WORD) return;
     s.retryCounts.set(word.id, count + 1);
     s.queue.splice(Math.min(s.queue.length, s.index + 4), 0, word);
+  }
+
+  // ---------- 端末間の同期（GitHub Gist） ----------
+  // トークンは専用キーだけに置く。学習データや書き出しファイルには含めない
+  const sync = {
+    config: loadLocalJson(STORAGE_SYNC_KEY, null),
+    busy: false,
+    pending: false,
+    lastAt: 0,
+    error: '',
+    timer: null,
+  };
+
+  function stableStringify(value) {
+    if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+    if (value && typeof value === 'object') {
+      return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+    }
+    return JSON.stringify(value === undefined ? null : value);
+  }
+
+  // 2つの記録を合流させる。カードは最後に解いたほうを採用し、リセットより古いものは捨てる
+  function mergeProgressData(a, b) {
+    const resetAt = Math.max(a.resetAt || 0, b.resetAt || 0);
+    const cards = {};
+    for (const src of [a.cards || {}, b.cards || {}]) {
+      for (const [id, card] of Object.entries(src)) {
+        if (!card || (card.lastReviewedAt || 0) < resetAt) continue;
+        const cur = cards[id];
+        if (!cur || (card.lastReviewedAt || 0) > (cur.lastReviewedAt || 0)) cards[id] = card;
+      }
+    }
+    const kept = [a, b].filter((p) => (p.resetAt || 0) >= resetAt);
+    const mergeMax = (key) => {
+      const out = {};
+      for (const p of kept) {
+        for (const [day, cnt] of Object.entries(p[key] || {})) {
+          out[day] = Math.max(out[day] || 0, cnt || 0);
+        }
+      }
+      return out;
+    };
+    const dailyLogs = mergeMax('dailyLogs');
+    // 2台で別の単語を解いた日は最大値だと少なく出るので、今日の分はカードから数え直す
+    const today = todayKey();
+    const reviewedToday = Object.values(cards).filter(
+      (c) => !c.cleared && c.lastReviewedAt && dayKey(c.lastReviewedAt) === today
+    ).length;
+    if (reviewedToday > (dailyLogs[today] || 0)) dailyLogs[today] = reviewedToday;
+
+    let streak = { current: 0, best: 0, lastStudyDate: null };
+    for (const p of kept) {
+      const st = p.streak;
+      if (!st) continue;
+      const later = String(st.lastStudyDate || '') > String(streak.lastStudyDate || '');
+      const sameDay = String(st.lastStudyDate || '') === String(streak.lastStudyDate || '');
+      const best = Math.max(streak.best || 0, st.best || 0);
+      if (later || (sameDay && (st.current || 0) > (streak.current || 0))) {
+        streak = { ...st };
+      }
+      streak.best = best;
+    }
+    return { resetAt, cards, dailyLogs, dailyNew: mergeMax('dailyNew'), streak };
+  }
+
+  function buildSyncDoc() {
+    const p = state.progress;
+    return {
+      version: 1,
+      updatedAt: p.updatedAt,
+      resetAt: p.resetAt || 0,
+      cards: p.cards,
+      dailyLogs: p.dailyLogs,
+      dailyNew: p.dailyNew || {},
+      streak: p.streak,
+      customWords: state.words.filter((w) => w.custom),
+      deletedCustomIds: loadLocalJson(STORAGE_DELETED_KEY, []),
+    };
+  }
+
+  function syncFingerprint(doc) {
+    return stableStringify({
+      resetAt: doc.resetAt || 0,
+      cards: doc.cards || {},
+      dailyLogs: doc.dailyLogs || {},
+      dailyNew: doc.dailyNew || {},
+      streak: doc.streak || null,
+      customWords: (doc.customWords || []).slice().sort((x, y) => String(x.id).localeCompare(String(y.id))),
+      deletedCustomIds: (doc.deletedCustomIds || []).slice().sort(),
+    });
+  }
+
+  function applyRemoteDoc(remote) {
+    Object.assign(state.progress, mergeProgressData(state.progress, remote));
+
+    const deleted = new Set([...loadLocalJson(STORAGE_DELETED_KEY, []), ...(remote.deletedCustomIds || [])]);
+    const known = new Set(state.words.map((w) => w.id));
+    for (const w of remote.customWords || []) {
+      if (w && w.custom && typeof w.id === 'string' && w.word && !known.has(w.id) && !deleted.has(w.id)) {
+        state.words.push(w);
+        known.add(w.id);
+      }
+    }
+    for (const w of state.words) {
+      // ほかの端末で消した単語は、PC版のサーバー側の保存からも消す
+      if (w.custom && deleted.has(w.id) && state.hasApi) {
+        fetch(`/api/custom-words/${encodeURIComponent(w.id)}`, { method: 'DELETE' }).catch(() => {});
+      }
+    }
+    state.words = state.words.filter((w) => !(w.custom && deleted.has(w.id)));
+    saveLocalJson(STORAGE_DELETED_KEY, Array.from(deleted));
+    saveLocalJson(STORAGE_CUSTOM_KEY, state.words.filter((w) => w.custom));
+    scheduleSaveProgress();
+  }
+
+  async function ghFetch(path, token, options = {}) {
+    let res;
+    try {
+      res = await fetch(GITHUB_API + path, {
+        ...options,
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${token}`,
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        },
+      });
+    } catch (_) {
+      throw new Error('通信できませんでした。オンラインのときにもう一度同期します。');
+    }
+    if (!res.ok) {
+      if (res.status === 401) throw new Error('トークンが無効です。作り直して入力し直してください。');
+      if (res.status === 403) throw new Error('トークンにGistの読み書き権限がありません。');
+      if (res.status === 404) throw new Error('連携先が見つかりません。解除してつなぎ直してください。');
+      throw new Error(`GitHubとの通信に失敗しました（${res.status}）。`);
+    }
+    return res.json();
+  }
+
+  // 2台目が別の保存先を作らないよう、既存のGistを全ページ探してから作る
+  async function findOrCreateGist(token) {
+    for (let page = 1; page <= 30; page += 1) {
+      const list = await ghFetch(`/gists?per_page=100&page=${page}`, token);
+      const hit = list.find((g) => g.files && g.files[SYNC_FILE]);
+      if (hit) return hit.id;
+      if (list.length < 100) break;
+    }
+    const created = await ghFetch('/gists', token, {
+      method: 'POST',
+      body: JSON.stringify({
+        description: 'EIGO VOCAB sync data',
+        public: false,
+        files: { [SYNC_FILE]: { content: JSON.stringify(buildSyncDoc()) } },
+      }),
+    });
+    return created.id;
+  }
+
+  async function readRemoteDoc(cfg) {
+    const gist = await ghFetch(`/gists/${cfg.gistId}`, cfg.token);
+    const file = gist.files && gist.files[SYNC_FILE];
+    if (!file) return null;
+    let text = file.content;
+    if (file.truncated && file.raw_url) {
+      text = await fetch(file.raw_url, { cache: 'no-store' }).then((r) => r.text());
+    }
+    try {
+      const doc = JSON.parse(text);
+      return doc && typeof doc === 'object' && doc.cards ? doc : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function renderSyncStatus(message) {
+    const connected = Boolean(sync.config && sync.config.token && sync.config.gistId);
+    $('sync-connect').classList.toggle('is-hidden', connected);
+    $('sync-connected').classList.toggle('is-hidden', !connected);
+    const el = $('sync-status');
+    el.classList.toggle('is-error', Boolean(sync.error) && !message);
+    if (message) {
+      el.textContent = message;
+    } else if (sync.error) {
+      el.textContent = sync.error;
+    } else if (connected) {
+      const d = new Date(sync.lastAt);
+      const time = sync.lastAt
+        ? `最終同期 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+        : 'まだ同期していません';
+      el.textContent = `連携中（保存先ID末尾 ${sync.config.gistId.slice(-6)}）・${time}`;
+    } else {
+      el.textContent = '';
+    }
+  }
+
+  async function syncNow() {
+    const cfg = sync.config;
+    if (!cfg || !cfg.token || !cfg.gistId) return;
+    if (sync.busy) {
+      sync.pending = true;
+      return;
+    }
+    sync.busy = true;
+    renderSyncStatus('同期中...');
+    try {
+      const remote = await readRemoteDoc(cfg);
+      if (remote) applyRemoteDoc(remote);
+      const doc = buildSyncDoc();
+      if (!remote || syncFingerprint(doc) !== syncFingerprint(remote)) {
+        await ghFetch(`/gists/${cfg.gistId}`, cfg.token, {
+          method: 'PATCH',
+          body: JSON.stringify({ files: { [SYNC_FILE]: { content: JSON.stringify(doc) } } }),
+        });
+      }
+      sync.lastAt = Date.now();
+      sync.error = '';
+      if (!state.session) {
+        renderHomeStats();
+        if (state.activeView === 'list') renderWordTable();
+      }
+    } catch (err) {
+      sync.error = err.message || '同期に失敗しました。';
+    } finally {
+      sync.busy = false;
+      renderSyncStatus();
+      if (sync.pending) {
+        sync.pending = false;
+        syncNow();
+      }
+    }
+  }
+
+  function scheduleSync(delayMs = 3000) {
+    if (!sync.config) return;
+    clearTimeout(sync.timer);
+    sync.timer = setTimeout(syncNow, delayMs);
+  }
+
+  async function connectSync() {
+    const input = $('sync-token-input');
+    const token = input.value.trim();
+    if (!token) return;
+    sync.error = '';
+    renderSyncStatus('保存先を確認中...');
+    try {
+      const gistId = await findOrCreateGist(token);
+      sync.config = { token, gistId };
+      saveLocalJson(STORAGE_SYNC_KEY, sync.config);
+      input.value = '';
+      await syncNow();
+    } catch (err) {
+      sync.error = err.message || '連携に失敗しました。';
+      renderSyncStatus();
+    }
+  }
+
+  function disconnectSync() {
+    if (!confirm('この端末の同期を解除します。学習記録はこの端末にもGistにも残ります。よろしいですか？')) return;
+    sync.config = null;
+    sync.error = '';
+    sync.lastAt = 0;
+    try {
+      localStorage.removeItem(STORAGE_SYNC_KEY);
+    } catch (_) {}
+    renderSyncStatus();
+  }
+
+  function rememberDeletedCustomId(id) {
+    const deleted = new Set(loadLocalJson(STORAGE_DELETED_KEY, []));
+    deleted.add(id);
+    saveLocalJson(STORAGE_DELETED_KEY, Array.from(deleted));
   }
 
   function escapeHtml(str) {
@@ -636,7 +909,7 @@
     if (customSubset && customSubset.length > 0) {
       queue = shuffle(customSubset);
     } else if (mode === 'today') {
-      queue = buildTodayQueue(size, Boolean(opts.extraNew));
+      queue = buildTodayQueue(size);
     } else {
       queue = buildQueue(state.selectedLevel, mode, size);
     }
@@ -833,8 +1106,8 @@
 
   function recordReview(word, isCorrect) {
     const now = Date.now();
-    const isNewCard = !state.progress.cards[word.id];
-    const prev = state.progress.cards[word.id] || {
+    const isNewCard = !getCard(word.id);
+    const prev = getCard(word.id) || {
       box: 0,
       correct: 0,
       wrong: 0,
@@ -1118,6 +1391,7 @@
     }
 
     renderHomeStats();
+    syncNow();
   }
 
   function endSessionToHome() {
@@ -1128,6 +1402,7 @@
     $('study-summary').classList.add('is-hidden');
     $('study-home').classList.remove('is-hidden');
     renderHomeStats();
+    scheduleSync();
   }
 
   function renderWordTable() {
@@ -1195,7 +1470,7 @@
       toggleBtn.textContent = mastered ? '未習得に戻す' : '習得済にする';
       toggleBtn.addEventListener('click', () => {
         if (mastered) {
-          delete state.progress.cards[w.id];
+          state.progress.cards[w.id] = { cleared: true, lastReviewedAt: Date.now() };
         } else {
           state.progress.cards[w.id] = {
             box: 5,
@@ -1207,6 +1482,7 @@
           };
         }
         scheduleSaveProgress();
+        scheduleSync();
         renderWordTable();
         renderHomeStats();
       });
@@ -1221,6 +1497,8 @@
           if (!confirm(`「${w.word}」を削除しますか？`)) return;
           state.words = state.words.filter((item) => item.id !== w.id);
           saveLocalJson(STORAGE_CUSTOM_KEY, state.words.filter((item) => item.custom));
+          rememberDeletedCustomId(w.id);
+          scheduleSync();
           if (state.hasApi) {
             fetch(`/api/custom-words/${encodeURIComponent(w.id)}`, { method: 'DELETE' }).catch(() => {});
           }
@@ -1297,7 +1575,19 @@
     $('start-session-btn').addEventListener('click', () => startSession());
     $('today-quick-btn').addEventListener('click', () => startToday(TODAY_QUICK_SIZE));
     $('today-deep-btn').addEventListener('click', () => startToday(TODAY_DEEP_SIZE));
-    $('today-extra-btn').addEventListener('click', () => startToday(TODAY_QUICK_SIZE, true));
+    $('sync-connect').addEventListener('submit', (e) => {
+      e.preventDefault();
+      connectSync();
+    });
+    $('sync-now-btn').addEventListener('click', () => syncNow());
+    $('sync-disconnect-btn').addEventListener('click', disconnectSync);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        syncNow();
+      } else if (Date.now() - sync.lastAt > 60 * 1000) {
+        syncNow();
+      }
+    });
     $('typing-area').addEventListener('submit', (e) => {
       e.preventDefault();
       handleTypedAnswer(false);
@@ -1362,6 +1652,7 @@
           body: JSON.stringify(newWord),
         }).catch(() => {});
       }
+      scheduleSync();
       $('add-word-form').reset();
       statusEl.textContent = `「${payload.word}」を追加しました。`;
       renderHomeStats();
@@ -1409,6 +1700,7 @@
           body: JSON.stringify({ words: added }),
         }).catch(() => {});
       }
+      scheduleSync();
       $('bulk-textarea').value = '';
       statusEl.textContent = `${added.length}語をまとめて登録しました。`;
       renderHomeStats();
@@ -1417,11 +1709,6 @@
     // Settings
     $('setting-daily-goal').addEventListener('change', (e) => {
       state.progress.settings.dailyGoal = Number(e.target.value);
-      renderHomeStats();
-      scheduleSaveProgress();
-    });
-    $('setting-new-limit').addEventListener('change', (e) => {
-      state.progress.settings.dailyNewLimit = Number(e.target.value);
       renderHomeStats();
       scheduleSaveProgress();
     });
@@ -1481,6 +1768,7 @@
           syncSettingsUI();
           renderHomeStats();
           scheduleSaveProgress();
+          scheduleSync();
           alert('学習データを読み込みました。');
         } catch (err) {
           alert('読み込みに失敗しました: ' + err.message);
@@ -1496,7 +1784,10 @@
       state.progress.dailyLogs = {};
       state.progress.dailyNew = {};
       state.progress.streak = { current: 0, best: 0, lastStudyDate: null };
+      // 同期先やほかの端末の古い記録が戻ってこないよう、リセットした時刻を残す
+      state.progress.resetAt = Date.now();
       scheduleSaveProgress();
+      scheduleSync(0);
       renderHomeStats();
       alert('学習履歴を初期化しました。');
     });
@@ -1575,7 +1866,6 @@
     applyTheme(cfg.theme);
     $('setting-daily-goal').value = String(cfg.dailyGoal || 50);
     $('setting-auto-speak').checked = cfg.autoSpeak !== false;
-    $('setting-new-limit').value = String(cfg.dailyNewLimit || 20);
     $('setting-answer-style').value = cfg.answerStyle || 'auto';
     $('setting-speech-rate').value = String(cfg.speechRate || 0.95);
     $('setting-auto-advance').checked = Boolean(cfg.autoAdvance);
@@ -1669,36 +1959,21 @@
       }
     }
 
+    const deletedIds = new Set(loadLocalJson(STORAGE_DELETED_KEY, []));
+    baseWords = baseWords.filter((w) => !(w.custom && deletedIds.has(w.id)));
     const existingIds = new Set(baseWords.map((w) => w.id));
     const mergedCustom = localCustom.filter((w) => w && !existingIds.has(w.id));
     state.words = [...baseWords, ...mergedCustom];
 
     const baseDef = defaultProgressData();
     if (localProgress && apiProgress) {
-      const mergedCards = { ...(apiProgress.cards || {}) };
-      for (const [id, lc] of Object.entries(localProgress.cards || {})) {
-        const ac = mergedCards[id];
-        if (!ac || (lc.lastReviewedAt || 0) >= (ac.lastReviewedAt || 0)) {
-          mergedCards[id] = lc;
-        }
-      }
-      const mergedLogs = { ...(apiProgress.dailyLogs || {}) };
-      for (const [day, cnt] of Object.entries(localProgress.dailyLogs || {})) {
-        mergedLogs[day] = Math.max(mergedLogs[day] || 0, cnt || 0);
-      }
-      const mergedNew = { ...(apiProgress.dailyNew || {}) };
-      for (const [day, cnt] of Object.entries(localProgress.dailyNew || {})) {
-        mergedNew[day] = Math.max(mergedNew[day] || 0, cnt || 0);
-      }
       const localTs = Date.parse(localProgress.updatedAt || 0) || 0;
       const apiTs = Date.parse(apiProgress.updatedAt || 0) || 0;
       const newer = localTs >= apiTs ? localProgress : apiProgress;
       state.progress = {
         ...baseDef,
         ...newer,
-        cards: mergedCards,
-        dailyLogs: mergedLogs,
-        dailyNew: mergedNew,
+        ...mergeProgressData(localProgress, apiProgress),
         settings: { ...baseDef.settings, ...(newer.settings || {}) },
       };
     } else {
@@ -1721,6 +1996,8 @@
     bindEvents();
     renderHomeStats();
     loadNetworkUrls();
+    renderSyncStatus();
+    syncNow();
 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

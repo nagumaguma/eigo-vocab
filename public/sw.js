@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eigo-vocab-v5';
+const CACHE_NAME = 'eigo-vocab-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -29,6 +29,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // 同期先(GitHub)など別オリジンの通信はキャッシュせず素通しにする
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
