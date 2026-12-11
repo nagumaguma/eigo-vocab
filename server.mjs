@@ -61,6 +61,7 @@ function defaultProgress() {
       speechRate: 0.95,
       speedTimerSeconds: 'auto',
       answerStyle: 'auto',
+      speakExample: true,
     },
     cards: {},
     dailyLogs: {},

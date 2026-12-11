@@ -105,6 +105,7 @@
         speechRate: 0.95,
         speedTimerSeconds: 'auto',
         answerStyle: 'auto',
+        speakExample: true,
       },
       cards: {},
       dailyLogs: {},
@@ -351,10 +352,7 @@
       showFeedback(word, result === 'correct');
     }
 
-    if (state.progress.settings.autoSpeak) speakText(word.word);
-    if (result === 'correct' && state.progress.settings.autoAdvance) {
-      state.autoAdvanceTimer = setTimeout(() => nextQuestion(), 800);
-    }
+    speakAfterAnswer(word, result === 'correct');
   }
 
   function requeueWord(word) {
@@ -740,22 +738,76 @@
   }
 
   function speakText(text) {
-    if (!text || !('speechSynthesis' in window)) return;
+    speakSequence([text]);
+  }
+
+  function stopSpeech() {
+    try {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } catch (_) {}
+  }
+
+  // 複数の文を続けて読み上げ、最後まで読み終えたら onDone を呼ぶ
+  function speakSequence(texts, onDone) {
+    const list = texts.filter(Boolean);
+    const done = () => {
+      if (onDone) onDone();
+    };
+    if (list.length === 0 || !('speechSynthesis' in window)) {
+      done();
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'en-US';
-      utter.rate = Number(state.progress?.settings?.speechRate || 0.95);
       const voices = window.speechSynthesis.getVoices();
       const enVoice =
         voices.find((v) => v.lang === 'en-US' && /Natural|Google|Samantha|Aria|Jenny/i.test(v.name)) ||
         voices.find((v) => v.lang === 'en-US') ||
         voices.find((v) => v.lang.startsWith('en'));
-      if (enVoice) utter.voice = enVoice;
-      window.speechSynthesis.speak(utter);
+      list.forEach((text, i) => {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'en-US';
+        utter.rate = Number(state.progress?.settings?.speechRate || 0.95);
+        if (enVoice) utter.voice = enVoice;
+        if (i === list.length - 1) {
+          utter.onend = done;
+          utter.onerror = done;
+        }
+        window.speechSynthesis.speak(utter);
+      });
     } catch (_) {
       // Ignore speech synthesis errors on restricted environments
+      done();
     }
+  }
+
+  // 解答のあとに例文を読み上げる。自動で次へ進む設定なら、読み終わるまで待つ
+  function speakAfterAnswer(word, isCorrect) {
+    const s = state.session;
+    const cfg = state.progress.settings;
+    const texts = [];
+    if (cfg.autoSpeak && (s.format === 'cloze' || s.format === 'typing')) texts.push(word.word);
+    if (cfg.speakExample !== false && word.example) texts.push(word.example);
+
+    const shouldAdvance = isCorrect && cfg.autoAdvance;
+    const index = s.index;
+    const startedAt = Date.now();
+    let fired = false;
+    const advance = () => {
+      if (fired || !shouldAdvance) return;
+      // 読み上げ中に手動で進んだ場合は何もしない
+      if (state.session !== s || s.index !== index || !s.answered) return;
+      fired = true;
+      clearTimeout(state.autoAdvanceTimer);
+      state.autoAdvanceTimer = setTimeout(nextQuestion, Math.max(0, 800 - (Date.now() - startedAt)));
+    };
+    if (texts.length === 0) {
+      advance();
+      return;
+    }
+    // 読み上げ終了の通知が来ない端末でも止まらないよう、上限時間を置く
+    if (shouldAdvance) state.autoAdvanceTimer = setTimeout(advance, 12000);
+    speakSequence(texts, advance);
   }
 
   function scheduleSaveProgress() {
@@ -990,6 +1042,7 @@
   function renderCurrentQuestion() {
     clearTimeout(state.autoAdvanceTimer);
     stopSpeedTimer();
+    stopSpeech();
     const s = state.session;
     if (!s) return;
 
@@ -1205,6 +1258,7 @@
 
     applySessionResult(word, false);
     showFeedback(word, false, true);
+    speakAfterAnswer(word, false);
   }
 
   function handleChoiceAnswer(choiceIdx) {
@@ -1235,15 +1289,7 @@
     applySessionResult(word, isCorrect);
     showFeedback(word, isCorrect, false);
 
-    if (s.format === 'cloze' && state.progress.settings.autoSpeak) {
-      speakText(word.word);
-    }
-
-    if (isCorrect && state.progress.settings.autoAdvance) {
-      state.autoAdvanceTimer = setTimeout(() => {
-        nextQuestion();
-      }, 800);
-    }
+    speakAfterAnswer(word, isCorrect);
   }
 
   function revealFlashcard() {
@@ -1264,6 +1310,7 @@
     $('feedback-result-text').className = 'feedback-result';
     $('feedback-sub-meaning').textContent = '';
     $('next-question-btn').classList.add('is-hidden');
+    if (state.progress.settings.speakExample !== false) speakSequence([word.example]);
   }
 
   function judgeFlashcard(isKnown) {
@@ -1351,6 +1398,7 @@
   function showSessionSummary() {
     clearTimeout(state.autoAdvanceTimer);
     stopSpeedTimer();
+    stopSpeech();
     const s = state.session;
     state.session = null;
 
@@ -1401,6 +1449,7 @@
   function endSessionToHome() {
     clearTimeout(state.autoAdvanceTimer);
     stopSpeedTimer();
+    stopSpeech();
     state.session = null;
     $('study-session').classList.add('is-hidden');
     $('study-summary').classList.add('is-hidden');
@@ -1720,6 +1769,10 @@
       state.progress.settings.answerStyle = e.target.value;
       scheduleSaveProgress();
     });
+    $('setting-speak-example').addEventListener('change', (e) => {
+      state.progress.settings.speakExample = e.target.checked;
+      scheduleSaveProgress();
+    });
     $('setting-auto-speak').addEventListener('change', (e) => {
       state.progress.settings.autoSpeak = e.target.checked;
       scheduleSaveProgress();
@@ -1870,6 +1923,7 @@
     applyTheme(cfg.theme);
     $('setting-daily-goal').value = String(cfg.dailyGoal || 50);
     $('setting-auto-speak').checked = cfg.autoSpeak !== false;
+    $('setting-speak-example').checked = cfg.speakExample !== false;
     $('setting-answer-style').value = cfg.answerStyle || 'auto';
     $('setting-speech-rate').value = String(cfg.speechRate || 0.95);
     $('setting-auto-advance').checked = Boolean(cfg.autoAdvance);
