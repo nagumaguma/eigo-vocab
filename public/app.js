@@ -312,6 +312,7 @@
   function setupTypingQuestion(word) {
     const input = $('typing-input');
     input.value = '';
+    input.placeholder = '英語で入力';
     input.classList.remove('is-correct', 'is-wrong');
     setTypingEnabled(true);
     $('typing-meaning').textContent = word.meaning;
@@ -324,6 +325,12 @@
     if (!s || s.answered || s.format !== 'typing') return;
     const input = $('typing-input');
     if (!giveUp && !normalizeAnswer(input.value)) return;
+    // 日本語入力のままだと必ず不正解になるので、採点せずに打ち直してもらう
+    if (!giveUp && /[^\x20-\x7e]/.test(normalizeAnswer(input.value))) {
+      input.value = '';
+      input.placeholder = '半角の英字で入力してください';
+      return;
+    }
     const word = s.queue[s.index];
     const result = giveUp ? 'wrong' : gradeTyped(word, input.value);
 
