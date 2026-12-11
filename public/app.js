@@ -1306,6 +1306,8 @@
     clearTimeout(state.autoAdvanceTimer);
     stopSpeedTimer();
     stopSpeech();
+    // 次の問題文に重ならないよう、コンボなどの表示は消しておく
+    $('fx-toast').classList.add('is-hidden');
     const s = state.session;
     if (!s) return;
 
