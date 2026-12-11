@@ -9,6 +9,8 @@
     7 * 24 * 60 * 60 * 1000,// box 4: 7 days
     21 * 24 * 60 * 60 * 1000// box 5: 21 days
   ];
+  // 日単位の間隔は少し早めに期限とし、翌日の学習時刻が前日より早くても復習に入れる
+  const DUE_SLACK_MS = 8 * 60 * 60 * 1000;
 
   const MODE_LABELS = {
     quiz: '4択ドリル',
@@ -116,21 +118,27 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function todayKey() {
-    const d = new Date();
+  function dayKey(date) {
+    const d = new Date(date);
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   }
 
+  function todayKey() {
+    return dayKey(Date.now());
+  }
+
   function yesterdayKey() {
     const d = new Date();
     d.setDate(d.getDate() - 1);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return dayKey(d);
+  }
+
+  function nextDueAt(box, now) {
+    const interval = SRS_INTERVALS_MS[box];
+    return now + (box >= 2 ? interval - DUE_SLACK_MS : interval);
   }
 
   function shuffle(arr) {
@@ -387,6 +395,17 @@
     }
 
     const now = Date.now();
+
+    if (mode === 'weak') {
+      // 選択中のレベルを優先し、足りない分は他レベルの復習待ち・苦手だけで補う
+      const isTarget = (w) => isDueOrWeak(w.id, now);
+      const inLevel = getPoolByLevel(levelKey).filter(isTarget);
+      const inLevelIds = new Set(inLevel.map((w) => w.id));
+      const others = state.words.filter((w) => isTarget(w) && !inLevelIds.has(w.id));
+      const targets = [...shuffle(inLevel), ...shuffle(others)];
+      return size > 0 ? targets.slice(0, size) : targets;
+    }
+
     let pool = getPoolByLevel(levelKey);
     if (pool.length === 0) {
       pool = state.words.slice();
@@ -410,14 +429,7 @@
       }
     }
 
-    let ordered;
-    if (mode === 'weak') {
-      const allDueWeak = state.words.filter((w) => isDueOrWeak(w.id, now));
-      const targetDue = dueWeak.length > 0 ? dueWeak : allDueWeak;
-      ordered = [...shuffle(targetDue), ...shuffle(learning), ...shuffle(fresh), ...shuffle(mastered)];
-    } else {
-      ordered = [...shuffle(dueWeak), ...shuffle(fresh), ...shuffle(learning), ...shuffle(mastered)];
-    }
+    const ordered = [...shuffle(dueWeak), ...shuffle(fresh), ...shuffle(learning), ...shuffle(mastered)];
 
     if (size > 0) {
       return ordered.slice(0, Math.min(size, ordered.length));
@@ -433,7 +445,11 @@
     const queue = buildQueue(state.selectedLevel, mode, size, customSubset);
 
     if (queue.length === 0) {
-      alert('出題できる単語がありません。別のレベルを選んでください。');
+      alert(
+        mode === 'weak'
+          ? '今は苦手・復習待ちの単語がありません。ほかのモードで学習を進めてください。'
+          : '出題できる単語がありません。別のレベルを選んでください。'
+      );
       return;
     }
 
@@ -501,7 +517,8 @@
       if (s.isEndless) {
         s.queue = buildQueue(state.selectedLevel, s.mode, 0);
         s.index = 0;
-      } else {
+      }
+      if (!s.isEndless || s.queue.length === 0) {
         showSessionSummary();
         return;
       }
@@ -580,7 +597,7 @@
       });
 
       const rawTimer = state.progress.settings.speedTimerSeconds ?? 'auto';
-      const timerSec = rawTimer === 'auto' ? (useCloze ? 5 : 3) : Number(rawTimer);
+      const timerSec = rawTimer === 'auto' ? (s.mode === 'cloze' ? 5 : 3) : Number(rawTimer);
       if (timerSec > 0) {
         startSpeedTimer(timerSec);
       }
@@ -602,11 +619,18 @@
       lastReviewedAt: null,
     };
 
+    const today = todayKey();
+    const isFirstToday = !prev.lastReviewedAt || dayKey(prev.lastReviewedAt) !== today;
+
     if (isCorrect) {
-      prev.box = Math.min(5, prev.box + 1);
+      // 復習時期が来ていない単語は、正解しても段階と次回予定を変えない
+      const isDue = typeof prev.dueAt !== 'number' || prev.dueAt <= now;
+      if (isDue) {
+        prev.box = Math.min(5, prev.box + 1);
+        prev.dueAt = nextDueAt(prev.box, now);
+      }
       prev.correct += 1;
       prev.streak += 1;
-      prev.dueAt = now + SRS_INTERVALS_MS[prev.box];
     } else {
       prev.box = 0;
       prev.wrong += 1;
@@ -616,8 +640,10 @@
     prev.lastReviewedAt = now;
     state.progress.cards[word.id] = prev;
 
-    const today = todayKey();
-    state.progress.dailyLogs[today] = (state.progress.dailyLogs[today] || 0) + 1;
+    // 今日の学習語数は、同じ単語を何度解いても1語と数える
+    if (isFirstToday) {
+      state.progress.dailyLogs[today] = (state.progress.dailyLogs[today] || 0) + 1;
+    }
 
     const st = state.progress.streak || { current: 0, best: 0, lastStudyDate: null };
     if (st.lastStudyDate !== today) {
@@ -632,7 +658,7 @@
     }
 
     const goal = Number(state.progress.settings.dailyGoal || 50);
-    $('topbar-today-count').textContent = `${state.progress.dailyLogs[today]} / ${goal}`;
+    $('topbar-today-count').textContent = `${state.progress.dailyLogs[today] || 0} / ${goal}`;
     scheduleSaveProgress();
   }
 
@@ -1096,7 +1122,7 @@
         fetch('/api/custom-words', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(newWord),
         }).catch(() => {});
       }
       $('add-word-form').reset();
@@ -1143,7 +1169,7 @@
         fetch('/api/custom-words', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ words }),
+          body: JSON.stringify({ words: added }),
         }).catch(() => {});
       }
       $('bulk-textarea').value = '';

@@ -107,14 +107,20 @@ function readBody(req) {
   });
 }
 
+const CUSTOM_ID_PATTERN = /^custom_[A-Za-z0-9_]{1,60}$/;
+
 function sanitizeCustomWord(input) {
   const word = String(input.word || '').trim();
   const meaning = String(input.meaning || '').trim();
   if (!word || !meaning) return null;
   const levelNum = Number(input.level);
   const level = [1, 2, 3, 4].includes(levelNum) ? levelNum : 1;
+  // ブラウザ側と同じIDで保存しないと、再読み込み時に別の単語として二重に並ぶ
+  const id = CUSTOM_ID_PATTERN.test(String(input.id || ''))
+    ? String(input.id)
+    : `custom_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   return {
-    id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id,
     word,
     phonetic: String(input.phonetic || '').trim(),
     pos: String(input.pos || '名').trim(),
@@ -177,7 +183,7 @@ const server = http.createServer(async (req, res) => {
       for (const item of items) {
         const clean = sanitizeCustomWord(item);
         if (clean) {
-          existing.push(clean);
+          if (!existing.some((w) => w.id === clean.id)) existing.push(clean);
           added.push(clean);
         }
       }
