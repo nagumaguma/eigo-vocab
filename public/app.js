@@ -779,6 +779,42 @@
     return list[i].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
   }
 
+  // 絵をタッチしたときの反応。触った高さで頭・顔・体を分け、続けて触ると別のセリフになる
+  function bindMaidTouch() {
+    const touch = { count: 0, last: 0 };
+    document.querySelectorAll('.maid-row').forEach((row) => {
+      const avatar = row.querySelector('.maid-avatar');
+      const lineEl = row.querySelector('.maid-line');
+      if (!avatar || !lineEl) return;
+      avatar.addEventListener('click', (e) => {
+        if (!maidOn()) return;
+        const now = Date.now();
+        touch.count = now - touch.last < 6000 ? touch.count + 1 : 1;
+        touch.last = now;
+        const rect = avatar.getBoundingClientRect();
+        const y = rect.height ? (e.clientY - rect.top) / rect.height : 0;
+        let key = 'touchHead';
+        if (avatar.classList.contains('has-image')) {
+          key = y < 0.3 ? 'touchHead' : y < 0.52 ? 'touchFace' : 'touchBody';
+        } else {
+          key = y < 0.45 ? 'touchHead' : 'touchFace';
+        }
+        if (touch.count >= 5) {
+          key = 'touchMany';
+          touch.count = 0;
+        }
+        const line = pickLine(key) || pickLine('touchHead');
+        if (!line) return;
+        lineEl.textContent = line;
+        // ホームに戻ったときは、いつものセリフに戻す
+        fx.homeDirty = true;
+        avatar.classList.remove('is-poked');
+        void avatar.offsetWidth;
+        avatar.classList.add('is-poked');
+      });
+    });
+  }
+
   function daysBetween(fromKey, toKey) {
     const a = new Date(`${fromKey}T00:00:00`);
     const b = new Date(`${toKey}T00:00:00`);
@@ -2588,6 +2624,7 @@
     syncSettingsUI();
     bindEvents();
     bindAvatarEvents();
+    bindMaidTouch();
     applyMaidAvatar();
     renderHomeStats();
     loadNetworkUrls();

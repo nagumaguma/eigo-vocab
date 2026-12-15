@@ -1834,3 +1834,19 @@ button {
     display: none;
   }
 }
+
+.maid-avatar {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.fx-on .maid-avatar.is-poked {
+  animation: maid-poke 0.32s ease-out;
+}
+
+@keyframes maid-poke {
+  0% { transform: scale(1); }
+  40% { transform: scale(0.94) rotate(-1.5deg); }
+  100% { transform: scale(1); }
+}
