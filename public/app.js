@@ -266,6 +266,13 @@
     return w.kind === 'sense' ? `Lv.${w.level} 別の意味` : `Lv.${w.level}`;
   }
 
+  function subLine(w) {
+    const parts = [];
+    if (w.subMeanings) parts.push(`言い換え: ${w.subMeanings}`);
+    if (w.also) parts.push(`ほかの訳: ${w.also}`);
+    return parts.join(' / ');
+  }
+
   function siblingNote(w) {
     const fam = familyId(w);
     const sibs = state.words.filter((x) => x.id !== w.id && familyId(x) === fam);
@@ -315,7 +322,13 @@
     }
     due.sort((a, b) => (getCard(a.id).dueAt || 0) - (getCard(b.id).dueAt || 0));
     // 自分で追加した単語を先に、あとはレベルの低い順に進める
-    const byOrder = (a, b) => (b.custom ? 1 : 0) - (a.custom ? 1 : 0) || a.level - b.level;
+    // 同じレベルの中では、基本の意味・別の意味のカードが固まらないよう決まった順で混ぜる
+    const mixKey = (w) => {
+      const n = Number(String(w.id).replace(/\D/g, '')) || 0;
+      return (n * 7919) % 10007;
+    };
+    const byOrder = (a, b) =>
+      (b.custom ? 1 : 0) - (a.custom ? 1 : 0) || a.level - b.level || mixKey(a) - mixKey(b);
     fresh.sort(byOrder);
     waiting.sort(byOrder);
     // 基本の意味がまだのカードは後ろへ回す（ほかに新しい単語が無くなれば出る）
@@ -1474,7 +1487,7 @@
   }
 
   function extractMeaningTokens(w) {
-    const raw = `${w.meaning || ''} ${w.subMeanings || ''}`;
+    const raw = `${w.meaning || ''} ${w.subMeanings || ''} ${w.also || ''}`;
     return raw.split(/[・、,/（）()\s]+/).map((s) => s.trim()).filter((s) => s.length >= 2);
   }
 
@@ -1627,7 +1640,8 @@
       });
 
       const rawTimer = state.progress.settings.speedTimerSeconds ?? 'auto';
-      const autoSec = format === 'cloze' && s.mode !== 'weak' ? 5 : 3;
+      // 例文を読んで答える問題は、読む時間のぶん長くする
+      const autoSec = needsContext(word) && format === 'quiz' ? 6 : (format === 'cloze' && s.mode !== 'weak' ? 5 : 3);
       const timerSec = rawTimer === 'auto' ? autoSec : Number(rawTimer);
       // 初めて見る単語は時間切れにしない
       if (timerSec > 0 && !isFirstEncounter) {
@@ -1792,7 +1806,7 @@
     $('fc-reveal-btn').classList.add('is-hidden');
     $('fc-answer-box').classList.remove('is-hidden');
     $('fc-meaning').textContent = word.meaning;
-    $('fc-sub').textContent = word.subMeanings ? `言い換え: ${word.subMeanings}` : '';
+    $('fc-sub').textContent = subLine(word);
 
     // Also show example & hint without the next button
     populateExampleAndHint(word);
@@ -1877,7 +1891,7 @@
       resEl.textContent = `不正解 — 正解は「${answerText}」`;
     }
     resEl.className = `feedback-result ${isCorrect ? 'is-correct' : 'is-wrong'}`;
-    $('feedback-sub-meaning').textContent = word.subMeanings ? `言い換え: ${word.subMeanings}` : '';
+    $('feedback-sub-meaning').textContent = subLine(word);
 
     populateExampleAndHint(word);
     $('next-question-btn').classList.remove('is-hidden');
@@ -1974,7 +1988,7 @@
       if (statusFilter !== 'all' && st !== statusFilter) return false;
 
       if (q) {
-        const hay = `${w.word} ${w.meaning} ${w.subMeanings || ''}`.toLowerCase();
+        const hay = `${w.word} ${w.meaning} ${w.subMeanings || ''} ${w.also || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
