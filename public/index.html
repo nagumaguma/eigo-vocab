@@ -389,6 +389,7 @@
           <option value="2">Lv.2 TOEIC 450</option>
           <option value="3">Lv.3 TOEIC 600</option>
           <option value="4">イディオム</option>
+          <option value="basic">中学レベル</option>
           <option value="custom">My単語</option>
         </select>
         <select id="list-status-filter" class="select-field" aria-label="状態絞り込み">
@@ -555,6 +556,14 @@
               <div class="setting-desc">音と意味をセットで覚えるためON推奨</div>
             </div>
             <input type="checkbox" id="setting-auto-speak" class="toggle-check" />
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">中学レベルを出さない</div>
+              <div class="setting-desc">中学で習う基本の意味のカードを出題と集計から外します。同じ単語の別の意味（room の「余地」など）やイディオムは出ます。学習の記録は消えません</div>
+            </div>
+            <input type="checkbox" id="setting-skip-basic" class="toggle-check" />
           </div>
 
           <div class="setting-row">

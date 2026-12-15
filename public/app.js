@@ -149,6 +149,7 @@
         showMaid: true,
         sfx: true,
         effects: true,
+        skipBasic: true,
       },
       cards: {},
       dailyLogs: {},
@@ -228,6 +229,50 @@
     return Boolean(card && card.box >= 3);
   }
 
+  // 中学レベルの基本の意味は、設定で外している間は出題にも集計にも入れない
+  function isSkipped(w) {
+    return Boolean(w.basic) && !w.custom && state.progress.settings.skipBasic !== false;
+  }
+
+  function activeWords() {
+    return state.words.filter((w) => !isSkipped(w));
+  }
+
+  function wordById(id) {
+    if (!state.wordIndex || state.wordIndexSize !== state.words.length) {
+      state.wordIndex = new Map(state.words.map((w) => [w.id, w]));
+      state.wordIndexSize = state.words.length;
+    }
+    return state.wordIndex.get(id) || null;
+  }
+
+  // 同じ単語から分けたカード（基本の意味・別の意味・イディオム）は同じ familyId を持つ
+  function familyId(w) {
+    return w.base || w.id;
+  }
+
+  // 別の意味のカードは、基本の意味をある程度覚えてから出す
+  function isSenseReady(w) {
+    if (w.kind !== 'sense' || !w.base) return true;
+    const base = wordById(w.base);
+    if (!base || isSkipped(base)) return true;
+    const card = getCard(base.id);
+    return Boolean(card) && card.box >= 2;
+  }
+
+  function levelLabel(w) {
+    if (w.custom) return 'My単語';
+    if (w.level === 4) return 'イディオム';
+    return w.kind === 'sense' ? `Lv.${w.level} 別の意味` : `Lv.${w.level}`;
+  }
+
+  function siblingNote(w) {
+    const fam = familyId(w);
+    const sibs = state.words.filter((x) => x.id !== w.id && familyId(x) === fam);
+    if (sibs.length === 0) return '';
+    return sibs.map((x) => (x.word === w.word ? x.meaning : `${x.word}（${x.meaning}）`)).join(' / ');
+  }
+
   function isDueOrWeak(wordId, now) {
     const card = getCard(wordId);
     if (!card) return false;
@@ -257,10 +302,11 @@
     const due = [];
     const fresh = [];
     let soon = 0;
-    for (const w of state.words) {
+    const waiting = [];
+    for (const w of activeWords()) {
       const card = getCard(w.id);
       if (!card) {
-        fresh.push(w);
+        (isSenseReady(w) ? fresh : waiting).push(w);
       } else if (isDueOrWeak(w.id, now)) {
         due.push(w);
       } else if (card.dueAt - now <= SOON_WINDOW_MS) {
@@ -269,15 +315,27 @@
     }
     due.sort((a, b) => (getCard(a.id).dueAt || 0) - (getCard(b.id).dueAt || 0));
     // 自分で追加した単語を先に、あとはレベルの低い順に進める
-    fresh.sort((a, b) => (b.custom ? 1 : 0) - (a.custom ? 1 : 0) || a.level - b.level);
-    return { due, fresh, soon };
+    const byOrder = (a, b) => (b.custom ? 1 : 0) - (a.custom ? 1 : 0) || a.level - b.level;
+    fresh.sort(byOrder);
+    waiting.sort(byOrder);
+    // 基本の意味がまだのカードは後ろへ回す（ほかに新しい単語が無くなれば出る）
+    return { due, fresh: [...fresh, ...waiting], soon };
   }
 
   function buildTodayQueue(size) {
     const plan = getTodayPlan();
     const due = plan.due.slice(0, size);
     const newCount = Math.max(0, size - due.length);
-    return [...shuffle(due), ...shuffle(plan.fresh.slice(0, newCount))];
+    // 同じ単語の別カードは同じセットに入れない
+    const families = new Set(due.map(familyId));
+    const picked = [];
+    for (const w of plan.fresh) {
+      if (picked.length >= newCount) break;
+      if (families.has(familyId(w))) continue;
+      families.add(familyId(w));
+      picked.push(w);
+    }
+    return [...shuffle(due), ...shuffle(picked)];
   }
 
   function renderTodayCard() {
@@ -779,15 +837,16 @@
       grid.appendChild(cell);
     }
 
-    const cards = Object.values(state.progress.cards).filter((c) => !c.cleared);
+    const active = activeWords();
+    const cards = active.map((w) => getCard(w.id)).filter(Boolean);
     const started = cards.length;
     const mastered = cards.filter((c) => c.box >= 3).length;
-    const total = Math.max(1, state.words.length);
+    const total = Math.max(1, active.length);
     const days = Object.values(logs).filter((n) => n > 0).length;
     $('heat-summary').textContent = `学習した日 ${days}日`;
     $('stack-started').style.width = `${(started / total) * 100}%`;
     $('stack-mastered').style.width = `${(mastered / total) * 100}%`;
-    $('stack-label').textContent = `${state.words.length}語のうち 着手 ${started}語 ・ 定着 ${mastered}語`;
+    $('stack-label').textContent = `${active.length}語のうち 着手 ${started}語 ・ 定着 ${mastered}語`;
   }
 
   function tone(freq, start, dur, type, gain) {
@@ -1080,6 +1139,11 @@
       : `${before}<span class="cloze-blank">_____</span>${after}`;
   }
 
+  // 別の意味のカードは単語だけでは答えが決まらないので、例文の中で見せる
+  function needsContext(word) {
+    return word.kind === 'sense' && Boolean(makeClozeHtml(word, true));
+  }
+
   function stopSpeedTimer() {
     if (state.speedTimerRaf !== null) {
       cancelAnimationFrame(state.speedTimerRaf);
@@ -1256,8 +1320,9 @@
     let masteredTotal = 0;
     const lvCounts = { 1: [0, 0], 2: [0, 0], 3: [0, 0], 4: [0, 0] };
     let customCount = 0;
+    const active = activeWords();
 
-    for (const w of state.words) {
+    for (const w of active) {
       const card = getCard(w.id);
       if (card) {
         if (card.box === 0 && card.wrong > 0) weakCount += 1;
@@ -1275,7 +1340,7 @@
     $('kpi-due').innerHTML = `${dueCount} <span class="kpi-unit">語</span>`;
     $('kpi-weak-sub').textContent = `うち苦手 ${weakCount}語`;
 
-    const totalWords = state.words.length;
+    const totalWords = active.length;
     $('kpi-mastered').innerHTML = `${masteredTotal} <span class="kpi-unit">/ ${totalWords}語</span>`;
     $('kpi-mastered-bar').style.width = `${totalWords ? Math.round((masteredTotal / totalWords) * 100) : 0}%`;
 
@@ -1298,10 +1363,11 @@
   }
 
   function getPoolByLevel(levelKey) {
-    if (levelKey === 'all') return state.words.slice();
-    if (levelKey === 'custom') return state.words.filter((w) => w.custom);
+    const active = activeWords();
+    if (levelKey === 'all') return active;
+    if (levelKey === 'custom') return active.filter((w) => w.custom);
     const lvNum = Number(levelKey);
-    return state.words.filter((w) => !w.custom && w.level === lvNum);
+    return active.filter((w) => !w.custom && w.level === lvNum);
   }
 
   function buildQueue(levelKey, mode, size, customSubset = null) {
@@ -1316,14 +1382,14 @@
       const isTarget = (w) => isDueOrWeak(w.id, now);
       const inLevel = getPoolByLevel(levelKey).filter(isTarget);
       const inLevelIds = new Set(inLevel.map((w) => w.id));
-      const others = state.words.filter((w) => isTarget(w) && !inLevelIds.has(w.id));
+      const others = activeWords().filter((w) => isTarget(w) && !inLevelIds.has(w.id));
       const targets = [...shuffle(inLevel), ...shuffle(others)];
       return size > 0 ? targets.slice(0, size) : targets;
     }
 
     let pool = getPoolByLevel(levelKey);
     if (pool.length === 0) {
-      pool = state.words.slice();
+      pool = activeWords();
     }
 
     const dueWeak = [];
@@ -1344,7 +1410,9 @@
       }
     }
 
-    const ordered = [...shuffle(dueWeak), ...shuffle(fresh), ...shuffle(learning), ...shuffle(mastered)];
+    const freshReady = fresh.filter(isSenseReady);
+    const freshWaiting = fresh.filter((w) => !isSenseReady(w));
+    const ordered = [...shuffle(dueWeak), ...shuffle(freshReady), ...shuffle(freshWaiting), ...shuffle(learning), ...shuffle(mastered)];
 
     if (size > 0) {
       return ordered.slice(0, Math.min(size, ordered.length));
@@ -1420,13 +1488,22 @@
 
   function generateChoices(targetWord) {
     const usedTokens = new Set([targetWord.meaning, ...extractMeaningTokens(targetWord)]);
-    const samePos = state.words.filter((w) => w.id !== targetWord.id && w.pos === targetWord.pos);
-    const others = state.words.filter((w) => w.id !== targetWord.id && w.pos !== targetWord.pos);
+    // 同じ単語から分けたカードや同じつづりの語は、誤答に混ぜると正解が2つになる
+    const fam = familyId(targetWord);
+    const spell = targetWord.word.toLowerCase();
+    const usable = state.words.filter(
+      (w) => w.id !== targetWord.id && familyId(w) !== fam && w.word.toLowerCase() !== spell
+    );
+    const usedSpell = new Set([spell]);
+    const samePos = usable.filter((w) => w.pos === targetWord.pos);
+    const others = usable.filter((w) => w.pos !== targetWord.pos);
 
     const distractors = [];
     for (const candidate of [...shuffle(samePos), ...shuffle(others)]) {
       if (distractors.length >= 3) break;
+      if (usedSpell.has(candidate.word.toLowerCase())) continue;
       if (!hasMeaningOverlap(usedTokens, candidate)) {
+        usedSpell.add(candidate.word.toLowerCase());
         usedTokens.add(candidate.meaning);
         extractMeaningTokens(candidate).forEach((t) => usedTokens.add(t));
         distractors.push(candidate);
@@ -1473,7 +1550,7 @@
     streakEl.textContent = `連続 ${s.streak}`;
     streakEl.classList.toggle('is-hot', s.streak >= 5);
 
-    $('card-level-badge').textContent = word.custom ? 'My単語' : (word.level === 4 ? 'イディオム' : `Lv.${word.level}`);
+    $('card-level-badge').textContent = levelLabel(word);
     $('card-pos-badge').textContent = word.pos || '語';
 
     const status = getCardStatus(word.id);
@@ -1513,6 +1590,10 @@
         wordMain.classList.add('is-cloze-sentence');
         phoneticEl.textContent = '当てはまる英語を選択';
       }
+    } else if (needsContext(word)) {
+      wordMain.innerHTML = makeClozeHtml(word, true);
+      wordMain.classList.add('is-cloze-sentence');
+      phoneticEl.textContent = `この文での ${word.word} の意味は？`;
     } else {
       wordMain.textContent = word.word;
       phoneticEl.textContent = word.phonetic || '';
@@ -1711,7 +1792,7 @@
     $('fc-reveal-btn').classList.add('is-hidden');
     $('fc-answer-box').classList.remove('is-hidden');
     $('fc-meaning').textContent = word.meaning;
-    $('fc-sub').textContent = word.subMeanings ? `補足: ${word.subMeanings}` : '';
+    $('fc-sub').textContent = word.subMeanings ? `言い換え: ${word.subMeanings}` : '';
 
     // Also show example & hint without the next button
     populateExampleAndHint(word);
@@ -1764,9 +1845,14 @@
     }
 
     const hintEl = $('feedback-hint');
-    if (word.hint) {
+    const sibs = siblingNote(word);
+    const notes = [];
+    if (word.hint) notes.push(`メモ: ${word.hint}`);
+    if (sibs) notes.push(`別カード: ${sibs}`);
+    if (notes.length > 0) {
       hintEl.classList.remove('is-hidden');
-      hintEl.textContent = `メモ: ${word.hint}`;
+      hintEl.textContent = notes.join('\n');
+      hintEl.style.whiteSpace = 'pre-line';
     } else {
       hintEl.classList.add('is-hidden');
     }
@@ -1791,7 +1877,7 @@
       resEl.textContent = `不正解 — 正解は「${answerText}」`;
     }
     resEl.className = `feedback-result ${isCorrect ? 'is-correct' : 'is-wrong'}`;
-    $('feedback-sub-meaning').textContent = word.subMeanings ? `別義: ${word.subMeanings}` : '';
+    $('feedback-sub-meaning').textContent = word.subMeanings ? `言い換え: ${word.subMeanings}` : '';
 
     populateExampleAndHint(word);
     $('next-question-btn').classList.remove('is-hidden');
@@ -1880,6 +1966,7 @@
     const statusFilter = $('list-status-filter').value;
 
     const filtered = state.words.filter((w) => {
+      if (lvFilter === 'basic') return Boolean(w.basic) && !w.custom;
       if (lvFilter === 'custom' && !w.custom) return false;
       if (['1', '2', '3', '4'].includes(lvFilter) && (w.custom || String(w.level) !== lvFilter)) return false;
 
@@ -1926,7 +2013,7 @@
       tr.querySelector('.js-meaning').textContent = w.subMeanings
         ? `${w.meaning}（${w.subMeanings}）`
         : w.meaning;
-      tr.querySelectorAll('.badge')[1].textContent = w.custom ? 'My単語' : (w.level === 4 ? 'イディオム' : `Lv.${w.level}`);
+      tr.querySelectorAll('.badge')[1].textContent = isSkipped(w) ? '中学（出題なし）' : levelLabel(w);
       tr.querySelector('.badge-status').textContent = st.label;
 
       tr.querySelector('.js-speak').addEventListener('click', () => speakText(w.word));
@@ -2195,6 +2282,7 @@
       });
     };
     bindToggle('setting-show-maid', 'showMaid');
+    bindToggle('setting-skip-basic', 'skipBasic');
     bindToggle('setting-sfx', 'sfx');
     bindToggle('setting-effects', 'effects');
     $('setting-speak-example').addEventListener('change', (e) => {
@@ -2353,6 +2441,7 @@
     $('setting-auto-speak').checked = cfg.autoSpeak !== false;
     $('setting-speak-example').checked = cfg.speakExample !== false;
     $('setting-show-maid').checked = cfg.showMaid !== false;
+    $('setting-skip-basic').checked = cfg.skipBasic !== false;
     $('setting-sfx').checked = cfg.sfx !== false;
     $('setting-effects').checked = cfg.effects !== false;
     document.documentElement.classList.toggle('fx-on', effectsOn());

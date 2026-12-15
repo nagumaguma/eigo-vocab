@@ -67,6 +67,7 @@ function defaultProgress() {
       showMaid: true,
       sfx: true,
       effects: true,
+      skipBasic: true,
     },
     cards: {},
     dailyLogs: {},

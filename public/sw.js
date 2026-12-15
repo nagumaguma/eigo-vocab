@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eigo-vocab-v10';
+const CACHE_NAME = 'eigo-vocab-v11';
 const ASSETS = [
   './',
   './index.html',
