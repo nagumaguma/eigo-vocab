@@ -769,6 +769,13 @@
     );
   }
 
+  const maidVoice = window.createMaidVoice(maidOn);
+
+  function displayLine(element, line) {
+    element.textContent = line?.text || '';
+    maidVoice.display(element, line, state.activeView === 'study');
+  }
+
   function pickLine(key, vars = {}) {
     if (!maidOn()) return '';
     const list = MAID.lines[key] || [];
@@ -776,7 +783,8 @@
     let i = Math.floor(Math.random() * list.length);
     if (list.length > 1 && i === fx.lastLine[key]) i = (i + 1) % list.length;
     fx.lastLine[key] = i;
-    return list[i].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+    const text = list[i].replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+    return { key, index: i, raw: list[i], text, vars };
   }
 
   // 絵をタッチしたときの反応。触った高さで頭・顔・体を分け、続けて触ると別のセリフになる
@@ -805,7 +813,7 @@
         }
         const line = pickLine(key) || pickLine('touchHead');
         if (!line) return;
-        lineEl.textContent = line;
+        displayLine(lineEl, line);
         // ホームに戻ったときは、いつものセリフに戻す
         fx.homeDirty = true;
         avatar.classList.remove('is-poked');
@@ -849,13 +857,13 @@
     fx.homeKey = stamp;
     fx.homeDirty = false;
     const activeStreak = last === today || last === yesterdayKey() ? streak.current || 0 : 0;
-    $('maid-home-line').textContent = pickLine(key, {
+    displayLine($('maid-home-line'), pickLine(key, {
       streak: activeStreak + (last === today ? 0 : 1),
       due,
       today: todayCount,
       left: Math.max(0, goal - todayCount),
       days: last ? daysBetween(last, today) : 0,
-    });
+    }));
   }
 
   function renderHeatmap() {
@@ -938,6 +946,10 @@
   }
 
   function showToast(title, sub) {
+    if (sub && typeof sub === 'object') {
+      maidVoice.queue(sub);
+      sub = sub.text;
+    }
     const el = $('fx-toast');
     $('fx-toast-title').textContent = title;
     $('fx-toast-sub').textContent = sub || '';
@@ -1123,7 +1135,7 @@
     const key = acc === 100 ? 'perfect' : acc >= 80 ? 'good' : acc >= 60 ? 'mid' : 'low';
     const line = pickLine(key, { acc, miss: missCount });
     $('maid-summary').classList.toggle('is-hidden', !line);
-    $('maid-summary-line').textContent = line;
+    displayLine($('maid-summary-line'), line);
     $('summary-subtitle').classList.toggle('is-hidden', Boolean(line));
     if (acc >= 80) {
       playSfx('fanfare');
@@ -1250,6 +1262,7 @@
   }
 
   function stopSpeech() {
+    maidVoice.clear();
     try {
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     } catch (_) {}
@@ -1257,6 +1270,7 @@
 
   // 複数の文を続けて読み上げ、最後まで読み終えたら onDone を呼ぶ
   function speakSequence(texts, onDone) {
+    maidVoice.stop();
     const list = texts.filter(Boolean);
     const done = () => {
       if (onDone) onDone();
@@ -1309,13 +1323,21 @@
       clearTimeout(state.autoAdvanceTimer);
       state.autoAdvanceTimer = setTimeout(nextQuestion, Math.max(0, 800 - (Date.now() - startedAt)));
     };
+    let englishEnded = false;
+    const afterEnglish = () => {
+      if (englishEnded || state.session !== s || s.index !== index || !s.answered) return;
+      englishEnded = true;
+      clearTimeout(state.autoAdvanceTimer);
+      if (shouldAdvance) state.autoAdvanceTimer = setTimeout(advance, 35000);
+      maidVoice.afterEnglish(advance);
+    };
     if (texts.length === 0) {
-      advance();
+      afterEnglish();
       return;
     }
     // 読み上げ終了の通知が来ない端末でも止まらないよう、上限時間を置く
     if (shouldAdvance) state.autoAdvanceTimer = setTimeout(advance, 12000);
-    speakSequence(texts, advance);
+    speakSequence(texts, afterEnglish);
   }
 
   function scheduleSaveProgress() {
@@ -1340,10 +1362,11 @@
   }
 
   function switchView(viewName) {
+    maidVoice.clear();
+    state.activeView = viewName;
     if (state.session && viewName !== 'study') {
       endSessionToHome();
     }
-    state.activeView = viewName;
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.view === viewName);
     });
@@ -1860,7 +1883,13 @@
     s.answered = true;
     const word = s.queue[s.index];
     applySessionResult(word, isKnown);
-    nextQuestion();
+    const index = s.index;
+    const move = () => {
+      if (state.session === s && s.index === index) nextQuestion();
+    };
+    if (isKnown && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    state.autoAdvanceTimer = setTimeout(move, 35000);
+    maidVoice.afterEnglish(move);
   }
 
   function applySessionResult(word, isCorrect) {
@@ -2325,6 +2354,7 @@
     const bindToggle = (id, key) => {
       $(id).addEventListener('change', (e) => {
         state.progress.settings[key] = e.target.checked;
+        if (key === 'showMaid' && !e.target.checked) maidVoice.clear();
         fx.homeDirty = true;
         syncSettingsUI();
         renderHomeStats();
@@ -2491,6 +2521,7 @@
     $('setting-auto-speak').checked = cfg.autoSpeak !== false;
     $('setting-speak-example').checked = cfg.speakExample !== false;
     $('setting-show-maid').checked = cfg.showMaid !== false;
+    document.documentElement.classList.toggle('maid-off', !maidOn());
     $('setting-skip-basic').checked = cfg.skipBasic !== false;
     $('setting-sfx').checked = cfg.sfx !== false;
     $('setting-effects').checked = cfg.effects !== false;
@@ -2625,6 +2656,14 @@
     bindEvents();
     bindAvatarEvents();
     bindMaidTouch();
+    if (state.hasApi) maidVoice.init().then(() => {
+      const library = $('voice-library');
+      if (location.hash === '#voices' && !library.classList.contains('is-hidden')) {
+        switchView('settings');
+        library.open = true;
+        library.scrollIntoView({block: 'center'});
+      }
+    });
     applyMaidAvatar();
     renderHomeStats();
     loadNetworkUrls();

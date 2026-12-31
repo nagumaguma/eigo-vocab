@@ -25,6 +25,7 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
+  '.wav': 'audio/wav',
 };
 
 function ensureDataDir() {

@@ -1850,3 +1850,46 @@ button {
   40% { transform: scale(0.94) rotate(-1.5deg); }
   100% { transform: scale(1); }
 }
+
+.maid-voice {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.maid-voice[hidden] { display: none; }
+
+#voice-library {
+  padding: 12px 0;
+}
+#voice-library summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 700;
+}
+#voice-choice {
+  width: 100%;
+  max-width: 100%;
+  padding: 10px;
+  font: inherit;
+  color: inherit;
+  background-color: var(--surface, Canvas);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#voice-caption {
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+/* メイド機能をオフにしたら、絵も設定項目もまとめて隠す */
+.maid-off .maid-only,
+.maid-off .maid-row {
+  display: none !important;
+}

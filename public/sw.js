@@ -1,10 +1,11 @@
-const CACHE_NAME = 'eigo-vocab-v11';
+const CACHE_NAME = 'eigo-vocab-v13';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './maid.js',
+  './maid-voice.js',
   './words.json',
   './manifest.json',
   './icon-192.png',
@@ -32,7 +33,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   // 同期先(GitHub)など別オリジンの通信はキャッシュせず素通しにする
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.includes('/local/voice-v1/')) return;
 
   event.respondWith(
     fetch(req)
